@@ -79,14 +79,24 @@ registrarVista({
 });
 
 // ============ RONDINES ============
+let RX_AREA = '';
 registrarVista({
   id: 'rondines', titulo: 'Rondines', icono: '🚶', grupo: 'Seguridad', render(el) {
-    const rs = V.rondines().sort((a, b) => b.inicio - a.inicio);
+    // Subcategorías de rondines del campo elegido: el propio campo y sus galeras / almacén (cada una con sus rondines)
+    const areasRx = F.campo ? [F.campo].concat(Object.keys(GALERAS).concat(Object.keys(ALMACENES)).filter(a => (GALERAS[a] || ALMACENES[a]) === F.campo)) : [];
+    if (areasRx.length < 2) RX_AREA = ''; else if (RX_AREA && !areasRx.includes(RX_AREA)) RX_AREA = '';
+    const rsTodos = V.rondines().sort((a, b) => b.inicio - a.inicio);
+    const rs = RX_AREA ? rsTodos.filter(r => normCampo(r.area) === RX_AREA) : rsTodos;
     const cumpl = rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : 0;
     const dur = rs.filter(r => r.fin).map(r => (r.fin - r.inicio) / 60000);
     const novs = sum(rs, r => (r.novedades || []).length);
-    const falt = rondinesFaltantes().filter(f => campoSelOk(f.campo));
-    let h = '<div class="kpis">' + kpi(rs.length, 'Rondines realizados') + kpi(rs.length ? cumpl + '%' : '—', 'Cumplimiento de puntos', rs.length ? semaforo(cumpl, 90, 75) : '') +
+    const falt = rondinesFaltantes().filter(f => campoSelOk(f.campo) && (!RX_AREA || f.campo === RX_AREA));
+    let h = '';
+    if (areasRx.length > 1) {
+      const fila = a => { const l = rsTodos.filter(r => normCampo(r.area) === a), d = l.filter(r => r.fin).map(r => (r.fin - r.inicio) / 60000); return { a, n: l.length, c: l.length ? Math.round(sum(l, cumplimientoRondin) / l.length * 10) / 10 : null, d: d.length ? Math.round(sum(d) / d.length) : null, nov: sum(l, r => (r.novedades || []).length) }; };
+      h += card('Rondines por subcategoría · ' + esc(F.campo), `<label>Subcategoría <select id="rxArea"><option value="">Todas</option>${areasRx.map(a => `<option ${RX_AREA === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>` + tabla([{ t: 'Subcategoría', f: x => x.a }, { t: 'Rondines', f: x => x.n }, { t: 'Cumplimiento', h: 1, f: x => x.c == null ? '—' : pill(x.c + '%', semaforo(x.c, 90, 75)) }, { t: 'Duración prom.', f: x => x.d == null ? '—' : x.d + ' min' }, { t: 'Novedades', f: x => x.nov }], areasRx.map(fila)));
+    }
+    h += '<div class="kpis">' + kpi(rs.length, 'Rondines realizados') + kpi(rs.length ? cumpl + '%' : '—', 'Cumplimiento de puntos', rs.length ? semaforo(cumpl, 90, 75) : '') +
       kpi(dur.length ? Math.round(sum(dur) / dur.length) + ' min' : '—', 'Duración promedio') + kpi(novs, 'Novedades reportadas') + kpi(falt.length, 'Huecos sin rondín (7 días)', falt.length ? 'mal' : 'ok') + geoKpi(rs) + '</div>';
     if (falt.length) h += card('Rondines no realizados', '<ul class="alertas">' + falt.map(f => `<li class="mal">${esc(f.campo)} · turno ${esc(f.turno)} — sin rondines en los últimos 7 días con datos (precedente: ${f.historico}).</li>`).join('') + '</ul>');
     // cumplimiento por día
@@ -98,14 +108,17 @@ registrarVista({
     const gc = {}; Object.keys(porG).forEach(g => gc[g] = Math.round(sum(porG[g]) / porG[g].length));
     h += '<div class="grid2">' + card('Cumplimiento por guardia (%)', barras(gc, { color: COL.verde, fmt: v => v + '%' })) + card('Rondines por turno', barras(groupCount(rs, r => r.turno), { color: COL.naranja })) + '</div>';
     h += rxCardMapa(rs) + rxCardGaleria(rs) + rxGraficas(rs) + cardGeocercas();
-    h += card('Detalle de rondines', tabla([
+    const colsRx = [
       { t: 'Fecha', f: r => fmtFH(r.inicio) }, { t: 'Guardia', f: r => r.guardia }, { t: 'Campo', f: r => normCampo(r.area) }, { t: 'Área', f: r => r.area }, { t: 'Turno', f: r => r.turno || '—' },
       { t: 'Duración', f: r => r.fin ? Math.round((r.fin - r.inicio) / 60000) + ' min' : 'sin cerrar' },
       { t: 'Puntos', f: r => (r.checkpoints || []).filter(c => c.marcado).length + '/' + (r.checkpoints || []).length },
       { t: 'Cumpl.', h: 1, f: r => { const c = cumplimientoRondin(r); return pill(c + '%', semaforo(c, 90, 75)); } }, { t: 'Geocerca', h: 1, f: geoPill }, { t: 'Novedades', f: r => (r.novedades || []).length }
-    ], rs, { click: 1 }));
+    ];
+    const gruposRx = areasRx.length > 1 && !RX_AREA ? areasRx.map(a => [a, rs.filter(r => normCampo(r.area) === a)]) : [['', rs]];
+    gruposRx.forEach(([a, l], gi) => { h += `<div data-rxg="${gi}">` + card(a ? 'Rondines · ' + esc(a) + ' (' + l.length + ')' : 'Detalle de rondines', l.length ? tabla(colsRx, l, { click: 1 }) : '<div class="vacio">Sin rondines en este periodo.</div>') + '</div>'; });
     el.innerHTML = h; bindRondinesExtra(el); bindGeocercas(el);
-    $$('tr.click', el).forEach(tr => tr.onclick = () => abrirRondin(rs[+tr.dataset.i]));
+    if ($('#rxArea', el)) $('#rxArea', el).onchange = e => { RX_AREA = e.target.value; renderApp(); };
+    $$('[data-rxg]', el).forEach(w => $$('tr.click', w).forEach(tr => tr.onclick = () => abrirRondin(gruposRx[+w.dataset.rxg][1][+tr.dataset.i])));
   }
 });
 
