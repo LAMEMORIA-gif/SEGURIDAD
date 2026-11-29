@@ -44,7 +44,7 @@ function rpDatos() {
 function rpCompute() {
   const { inc, op } = rpDatos(), out = {}, tot = inc.length, pts = rpS(inc, r => r.peso), cerr = rpS(inc, r => r.cerrada ? 1 : 0);
   const fechas = inc.map(r => r.fecha).sort(), incDesde = fechas[0] || '1970-01-01', incHasta = fechas[fechas.length - 1] || '1970-01-01';
-  const base = nombresCampos(); const cset = new Set(F.campo ? [F.campo] : base); inc.forEach(r => cset.add(r.campo)); op.forEach(r => cset.add(r.campo));
+  const base = nombresCampos(); const cset = new Set(base.filter(campoSelOk)); inc.forEach(r => cset.add(r.campo)); op.forEach(r => cset.add(r.campo));
   const campos = Array.from(cset).sort((a, b) => { const ia = base.indexOf(a), ib = base.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); });
   const ps = inc.filter(r => r.depto === 'Previsión Social');
   const rondP = rpS(op, r => r.rondProg), rondR = rpS(op, r => r.rondReal), decT = rpS(op, r => r.dec);

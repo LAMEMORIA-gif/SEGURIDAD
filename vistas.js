@@ -34,7 +34,7 @@ registrarVista({
     const rs = V.rondines(), ac = V.accesos(), inc = V.incidencias(), rh = V.rh(), [opD, opH] = rangoPeriodo(), opv = DATA.operativo.filter(x => x.fecha >= (opD || 0) - 6 * 864e5 && x.fecha <= opH && enCampo(x.campo)); // misma ventana que el índice: incluye la semana que empezó antes del periodo
     const opPts = opv.map(puntajeOperativo).filter(v => v != null), opProm = opPts.length ? Math.round(sum(opPts, v => v) / opPts.length) : null;
     const cumpl = rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : 0;
-    const falt = rondinesFaltantes().filter(f => !F.campo || f.campo === F.campo);
+    const falt = rondinesFaltantes().filter(f => campoSelOk(f.campo));
     const dentro = DATA.accesos.filter(a => !a.horaSalida && enCampo(a.campo));
     const exced = dentro.filter(accesoExcedido);
     const restr = ac.filter(restringido);
@@ -60,10 +60,10 @@ registrarVista({
     riesgos.filter(r => r.nivel === 'Alto' || r.nivel === 'Crítico').forEach(r => al.push([r.nivel === 'Crítico' ? 'mal' : 'warn', `Riesgo ${r.nivel.toLowerCase()} en ${r.campo} (${r.puntos}/100).`]));
     const env = estadoEnvios(), soR = semanasOperativo(12);
     env.filter(a => !a.info && a.hay && a.k !== 'operativo').forEach(a => { const tarde = a.campos.filter(x => x.d == null || x.d > a.lim[1]); if (tarde.length) al.push(['warn', `${a.n.replace(/^\S+ /, '')}: sin datos recientes de ${tarde.map(x => x.campo + (x.d == null ? ' (nunca)' : ' (' + hace(x.d) + ')')).join(', ')}. Pida el archivo al guardia.`]); });
-    { const fl = soR.faltan.filter(f => f.tipo === 'falta' && (!F.campo || f.campo === F.campo)); if (fl.length) { const pc = {}; fl.forEach(f => (pc[f.campo] = pc[f.campo] || []).push(semEmp(f.t))); al.push(['mal', 'Control operativo pendiente: ' + Object.entries(pc).map(([c, l]) => c + ' (sem ' + l.join(', ') + ')').join('; ') + '.']); } }
+    { const fl = soR.faltan.filter(f => f.tipo === 'falta' && (campoSelOk(f.campo))); if (fl.length) { const pc = {}; fl.forEach(f => (pc[f.campo] = pc[f.campo] || []).push(semEmp(f.t))); al.push(['mal', 'Control operativo pendiente: ' + Object.entries(pc).map(([c, l]) => c + ' (sem ' + l.join(', ') + ')').join('; ') + '.']); } }
     h += card('Alertas que requieren atención', al.length ? '<ul class="alertas">' + al.map(a => `<li class="${a[0]}">${esc(a[1])}</li>`).join('') + '</ul>' : '<div class="vacio ok">Sin alertas en este periodo ✔</div>');
     // tabla por campo
-    const filas = riesgos.filter(r => !F.campo || r.campo === F.campo);
+    const filas = riesgos.filter(r => campoSelOk(r.campo));
     h += card('Situación por campo', tabla([
       { t: 'Campo', f: r => r.campo }, { t: 'Rondines', f: r => r.rondines }, { t: 'Cumpl. %', f: r => r.rondines ? r.cumpl + '%' : '—' },
       { t: 'Accesos', f: r => r.accesos }, { t: 'Incidencias', f: r => r.incidencias }, { t: 'Operativo', h: 1, f: r => r.comp.op == null ? '—' : pill(Math.round(r.comp.op), nivelRiesgo(r.comp.op)[1]) }, { t: 'Inasist.', f: r => r.inasist },
@@ -85,7 +85,7 @@ registrarVista({
     const cumpl = rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : 0;
     const dur = rs.filter(r => r.fin).map(r => (r.fin - r.inicio) / 60000);
     const novs = sum(rs, r => (r.novedades || []).length);
-    const falt = rondinesFaltantes().filter(f => !F.campo || f.campo === F.campo);
+    const falt = rondinesFaltantes().filter(f => campoSelOk(f.campo));
     let h = '<div class="kpis">' + kpi(rs.length, 'Rondines realizados') + kpi(rs.length ? cumpl + '%' : '—', 'Cumplimiento de puntos', rs.length ? semaforo(cumpl, 90, 75) : '') +
       kpi(dur.length ? Math.round(sum(dur) / dur.length) + ' min' : '—', 'Duración promedio') + kpi(novs, 'Novedades reportadas') + kpi(falt.length, 'Huecos sin rondín (7 días)', falt.length ? 'mal' : 'ok') + geoKpi(rs) + '</div>';
     if (falt.length) h += card('Rondines no realizados', '<ul class="alertas">' + falt.map(f => `<li class="mal">${esc(f.campo)} · turno ${esc(f.turno)} — sin rondines en los últimos 7 días con datos (precedente: ${f.historico}).</li>`).join('') + '</ul>');

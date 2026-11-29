@@ -177,7 +177,7 @@ const puedeEditar = () => SESION && (SESION.rol === 'admin' || SESION.rol === 's
 const esAdmin = () => SESION && SESION.rol === 'admin';
 
 // ---------- filtro global de periodo y campo ----------
-const F = { periodo: '7d', desde: '', hasta: '', campo: '', mesSel: '', q: '' };
+const F = { periodo: '7d', desde: '', hasta: '', campo: '', sub: '', mesSel: '', q: '' };
 let MAX_FILAS = 150; // filas visibles en las tablas largas; "Mostrar más" lo aumenta y cualquier cambio de filtro lo reinicia
 function rangoPeriodo() {
   const hoy = Date.now(); let d, h = diaFin(hoy);
@@ -196,7 +196,30 @@ function rangoPeriodo() {
 }
 function etiquetaPeriodo() { const [d, h] = rangoPeriodo(); return d ? fmtFecha(d) + ' al ' + fmtFecha(h) : 'Todo el historial'; }
 const enPeriodo = ts => { const [d, h] = rangoPeriodo(); return ts >= d && ts <= h; };
-const enCampo = c => !F.campo || normCampo(c) === F.campo;
+// Agrupación del filtro de campo: el campo principal reúne sus galeras/almacén y departamentos como subcategorías.
+// Los nombres oficiales no cambian; solo se agrupan en el filtro para no mostrar una lista larga.
+const GRUPOS_CAMPO = {
+  'Campo Palomas': { campos: ['Galeras Palomas', 'Almacén General'], deptos: ['Producción', 'Riego', 'Plagas', 'Labores'] },
+  'Empaque': { campos: ['Galeras Empaque'], deptos: [] },
+  'Campo El Milagro Uno': { campos: ['Almacén El Milagro Uno'], deptos: [] }
+};
+const HIJOS_CAMPO = new Set(Object.values(GRUPOS_CAMPO).reduce((a, g) => a.concat(g.campos), []));
+function campoSelOk(c) {
+  if (!F.campo) return true;
+  const n = normCampo(c), g = GRUPOS_CAMPO[F.campo];
+  if (!g) return n === F.campo;
+  const s = F.sub || '';
+  if (s === 'solo') return n === F.campo;
+  if (s.startsWith('c:')) return n === s.slice(2);
+  return n === F.campo || g.campos.includes(n);
+}
+const deptoSelOk = d => !(F.sub || '').startsWith('d:') || norm(d) === norm(F.sub.slice(2));
+function campoEt() {
+  if (!F.campo) return '';
+  const s = F.sub || '';
+  return F.campo + (s === 'solo' ? ' › solo el campo' : s ? ' › ' + s.slice(2) : (GRUPOS_CAMPO[F.campo] ? ' › todo el grupo' : ''));
+}
+const enCampo = (c, d) => campoSelOk(c) && (d === undefined || deptoSelOk(d));
 // búsqueda de texto libre (nombre, empresa, placas, guardia, problema, folio…): todas las palabras deben aparecer
 const sinAcento = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 function textoDe(o, prof) {
@@ -210,8 +233,8 @@ const enTexto = o => { if (!F.q.trim()) return true; const t = sinAcento(textoDe
 const V = {
   rondines: () => DATA.rondines.filter(r => enPeriodo(r.inicio) && enCampo(r.area) && enTexto(r)),
   accesos: () => DATA.accesos.filter(a => enPeriodo(a.horaIngreso) && enCampo(a.campo) && enTexto(a)),
-  incidencias: () => DATA.incidencias.filter(i => enPeriodo(i.fecha) && enCampo(i.campo) && enTexto(i)),
-  rh: () => DATA.rh.filter(x => enPeriodo(x.fecha) && enCampo(x.campo) && enTexto(x)),
+  incidencias: () => DATA.incidencias.filter(i => enPeriodo(i.fecha) && enCampo(i.campo, i.depto || '') && enTexto(i)),
+  rh: () => DATA.rh.filter(x => enPeriodo(x.fecha) && enCampo(x.campo, x.depto || '') && enTexto(x)),
   // capturas semanales (fechadas el lunes): entra toda semana que se cruce con el periodo
   operativo: () => { const [d, h] = rangoPeriodo(); return DATA.operativo.filter(x => x.fecha >= (d || 0) - 6 * 864e5 && x.fecha <= h && enCampo(x.campo) && enTexto(x)); }
 };
@@ -552,21 +575,24 @@ function barraFiltros() {
   const per = [['hoy', 'Hoy'], ['7d', 'Últimos 7 días'], ['30d', 'Últimos 30 días'], ['mes', 'Este mes'], ['mesant', 'Mes anterior'], ['mesesp', 'Elegir mes…'], ['anio', 'Este año'], ['todo', 'Todo'], ['custom', 'Rango de fechas…']];
   if (F.periodo === 'mesesp' && !F.mesSel) { const x = new Date(); F.mesSel = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0'); }
   const activos = F.periodo !== '7d' || F.campo || F.q;
+  const gc = GRUPOS_CAMPO[F.campo], subSel = (v, t) => `<option value="${esc(v)}" ${(F.sub || '') === v ? 'selected' : ''}>${esc(t)}</option>`;
   $('#filtros').innerHTML = `<label>Periodo <select id="fPer">${per.map(p => `<option value="${p[0]}" ${F.periodo === p[0] ? 'selected' : ''}>${p[1]}</option>`).join('')}</select></label>
     <span id="fMes" style="display:${F.periodo === 'mesesp' ? 'inline-flex' : 'none'};gap:6px"><input type="month" id="fMesSel" value="${F.mesSel}"></span>
     <span id="fCustom" style="display:${F.periodo === 'custom' ? 'inline-flex' : 'none'};gap:6px;align-items:center"><input type="date" id="fDesde" value="${F.desde}" title="Desde"> a <input type="date" id="fHasta" value="${F.hasta}" title="Hasta"></span>
-    <label>Campo <select id="fCampo"><option value="">Todos</option>${nombresCampos().concat(['Otros']).map(c => `<option ${F.campo === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>Campo <select id="fCampo"><option value="">Todos</option>${nombresCampos().filter(c => !HIJOS_CAMPO.has(c)).concat(['Otros']).map(c => `<option ${F.campo === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    ${gc ? `<label>Subcategoría <select id="fSub">${subSel('', 'Todo el grupo')}${subSel('solo', 'Solo ' + F.campo)}${gc.campos.length ? '<optgroup label="Áreas">' + gc.campos.map(x => subSel('c:' + x, x)).join('') + '</optgroup>' : ''}${gc.deptos.length ? '<optgroup label="Departamento">' + gc.deptos.map(x => subSel('d:' + x, x)).join('') + '</optgroup>' : ''}</select></label>` : ''}
     <label class="f-buscar">🔍 <input type="search" id="fQ" placeholder="Buscar nombre, placas, empresa, guardia…" value="${esc(F.q)}"></label>
     ${activos ? '<button class="mini" id="fLimpiar" title="Volver a últimos 7 días, todos los campos, sin búsqueda">Limpiar filtros</button>' : ''}
-    <span class="per-et">${esc(etiquetaPeriodo())}${F.campo ? ' · ' + esc(F.campo) : ''}${F.q ? ' · “' + esc(F.q) + '”' : ''}</span>`;
+    <span class="per-et">${esc(etiquetaPeriodo())}${F.campo ? ' · ' + esc(campoEt()) : ''}${F.q ? ' · “' + esc(F.q) + '”' : ''}</span>`;
   const cambia = fn => e => { fn(e); MAX_FILAS = 150; renderApp(); };
   $('#fPer').onchange = cambia(e => { F.periodo = e.target.value; });
   $('#fMesSel').onchange = cambia(e => { F.mesSel = e.target.value; });
   $('#fDesde').onchange = cambia(e => { F.desde = e.target.value; });
   $('#fHasta').onchange = cambia(e => { F.hasta = e.target.value; });
-  $('#fCampo').onchange = cambia(e => { F.campo = e.target.value; });
+  $('#fCampo').onchange = cambia(e => { F.campo = e.target.value; F.sub = ''; });
+  if ($('#fSub')) $('#fSub').onchange = cambia(e => { F.sub = e.target.value; });
   let tq; $('#fQ').oninput = e => { clearTimeout(tq); const v = e.target.value; tq = setTimeout(() => { F.q = v; MAX_FILAS = 150; renderApp(); const i = $('#fQ'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }, 450); };
-  if ($('#fLimpiar')) $('#fLimpiar').onclick = cambia(() => { F.periodo = '7d'; F.campo = ''; F.q = ''; F.desde = ''; F.hasta = ''; });
+  if ($('#fLimpiar')) $('#fLimpiar').onclick = cambia(() => { F.periodo = '7d'; F.campo = ''; F.sub = ''; F.q = ''; F.desde = ''; F.hasta = ''; });
 }
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mas-filas]'); if (!b) return; const y = window.scrollY; MAX_FILAS = b.dataset.masFilas === 'todo' ? 1e9 : MAX_FILAS + 300; renderApp(); window.scrollTo(0, y); });
 function renderApp() {

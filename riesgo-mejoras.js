@@ -25,7 +25,7 @@ function rmSpark(vals) {
 }
 function rmTendenciaHTML() {
   const N = 8, { semanas, porSem } = rmTendenciaDatos(N);
-  const campos = nombresCampos().filter(c => !F.campo || c === F.campo);
+  const campos = nombresCampos().filter(c => campoSelOk(c));
   const filas = [];
   campos.forEach(campo => {
     const serie = porSem.map(rs => { const r = rs.find(x => x.campo === campo); return (r && Object.keys(r.comp || {}).length) ? r.puntos : null; });
@@ -53,8 +53,8 @@ function rmTendenciaHTML() {
 function rmMapaCalorHTML(modo) {
   modo = modo || 'casos';
   const inc = DATA.incidencias.filter(i => enPeriodo(i.fecha));
-  const campos = nombresCampos().filter(c => !F.campo || c === F.campo);
-  const camposExtra = Array.from(new Set(inc.map(i => i.campo))).filter(c => c && !campos.includes(c) && (!F.campo || c === F.campo));
+  const campos = nombresCampos().filter(c => campoSelOk(c));
+  const camposExtra = Array.from(new Set(inc.map(i => i.campo))).filter(c => c && !campos.includes(c) && (campoSelOk(c)));
   const filasC = campos.concat(camposExtra);
   const val = i => modo === 'puntos' ? pesoDe(i) : 1;
   const tot = {}; inc.forEach(i => { const k = i.problema || 'Sin especificar'; tot[k] = (tot[k] || 0) + val(i); });
@@ -142,7 +142,7 @@ function rmRangosCmp() {
   }
 }
 function rmMetricas([d, h]) {
-  const en = ts => ts >= d && ts <= h, ec = c => !F.campo || c === F.campo;
+  const en = ts => ts >= d && ts <= h, ec = c => campoSelOk(c);
   const inc = DATA.incidencias.filter(i => en(i.fecha) && ec(i.campo));
   const rs = DATA.rondines.filter(r => en(r.inicio) && ec(normCampo(r.area)));
   const ac = DATA.accesos.filter(a => en(a.horaIngreso) && ec(normCampo(a.campo)));
@@ -177,11 +177,11 @@ function rmCmpHTML() {
     if (a != null && b != null) { const d = Math.round((a - b) * 10) / 10; dif = (d > 0 ? '+' : '') + d.toLocaleString('es-MX') + (u === '%' ? ' pts' : '') + (b ? ' (' + (d > 0 ? '+' : '') + Math.round(d / Math.abs(b) * 100) + '%)' : ''); if (d !== 0 && peor) cls = (peor === 'sube') === (d > 0) ? 'mal' : 'ok'; }
     return `<tr><td>${esc(t)}</td><td>${f(a, u)}</td><td>${f(b, u)}</td><td>${cls ? `<span class="pill ${cls}">${esc(dif)}</span>` : esc(dif)}</td></tr>`;
   };
-  const campos = nombresCampos().filter(c => !F.campo || c === F.campo);
+  const campos = nombresCampos().filter(c => campoSelOk(c));
   const pc = campos.map(c => { const a = mA.porCampo.find(r => r.campo === c), b = mB.porCampo.find(r => r.campo === c); const va = a && Object.keys(a.comp || {}).length ? a.puntos : null, vb = b && Object.keys(b.comp || {}).length ? b.puntos : null; return { c, va, vb }; }).filter(r => r.va != null || r.vb != null);
   const tc = pc.length ? tabla([{ t: 'Campo', f: r => r.c }, { t: 'Periodo A', h: 1, f: r => r.va == null ? '—' : pill(r.va + ' · ' + nivelRiesgo(r.va)[0], rmClase(r.va)) }, { t: 'Periodo B', h: 1, f: r => r.vb == null ? '—' : pill(r.vb + ' · ' + nivelRiesgo(r.vb)[0], rmClase(r.vb)) },
     { t: 'Cambio', h: 1, f: r => { if (r.va == null || r.vb == null) return '—'; const d = r.va - r.vb; return d === 0 ? '＝' : `<span class="pill ${d > 0 ? 'mal' : 'ok'}">${d > 0 ? '▲ +' : '▼ '}${d}</span>`; } }], pc, { wrap: 1 }) : '';
-  return `<p class="nota"><b>Periodo A</b> (actual): ${esc(rg(A))} · <b>Periodo B</b> (referencia): ${esc(rg(B))}. En rojo lo que empeoró y en verde lo que mejoró.${F.campo ? ' Solo campo: ' + esc(F.campo) + '.' : ''}</p>` +
+  return `<p class="nota"><b>Periodo A</b> (actual): ${esc(rg(A))} · <b>Periodo B</b> (referencia): ${esc(rg(B))}. En rojo lo que empeoró y en verde lo que mejoró.${F.campo ? ' Solo campo: ' + esc(campoEt()) + '.' : ''}</p>` +
     `<div class="tabla-w sinmax"><table class="tabla"><thead><tr><th>Indicador</th><th>Periodo A</th><th>Periodo B</th><th>Cambio</th></tr></thead><tbody>${M.map(fila).join('')}</tbody></table></div>` + (tc ? '<h4 style="margin:14px 0 6px">Índice de riesgo por campo</h4>' + tc : '');
 }
 function rmComparativoCard() {
