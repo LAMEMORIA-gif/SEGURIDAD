@@ -662,7 +662,12 @@ async function arrancar() {
     try { await migrarHorasLlegadaInc(); } catch (e) { console.error('migrarHorasLlegadaInc', e); }
   })();
   CARGA.catch(e => console.error('carga', e));
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator) {
+    const habia = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(() => { });
+    // Cuando una versión nueva toma el control, recarga una sola vez para mostrarla sin pedir cerrar y abrir dos veces.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && !window.__recargado) { window.__recargado = true; location.reload(); } });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   mostrarLogin();
 }
