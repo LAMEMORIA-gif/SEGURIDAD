@@ -17,6 +17,28 @@ function cardRecorridosAut() {
     lineas([{ nombre: 'Recorridos', color: '#ffb35c', valores: RECORRIDOS_AUT.map(x => x[1]) }], RECORRIDOS_AUT.map(x => x[0].slice(0, 3))) +
     tabla([{ t: 'Mes', f: x => x.m }, { t: 'Recorridos', f: x => x.n + (x.pico ? ' (mes con más)' : '') }, { t: '% del año', f: x => x.pct + ' %' }, { t: 'Acumulado', f: x => x.acum }], filas));
 }
+function tabRecorridosHTML() {
+  const inc = V.incidencias(), esAlc = i => /^IntroAlcohol$|introducci[oó]n de alcohol/i.test(i.problema || '');
+  const mesK = (i, n) => { const d = new Date(i.fecha); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const filas = RECORRIDOS_AUT.map(([m, n], j) => {
+    const k = '2026-' + String(j + 2).padStart(2, '0'), del = inc.filter(i => mesK(i) === k);
+    return { m, n, inc: del.length, alc: del.filter(esAlc).length, ap: del.filter(i => apoyoDe(i)).length };
+  });
+  const sum = (a, f) => a.reduce((t, x) => t + f(x), 0), pico = filas.slice(3, 7), resto = filas.filter((_, j) => j < 3 || j > 6);
+  const alcP = sum(pico, x => x.alc), alcT = sum(filas, x => x.alc), incT = sum(filas, x => x.inc), apT = sum(filas, x => x.ap);
+  const r = resumenApoyo(inc);
+  let h = '<div class="kpis">' + kpi(RECORRIDOS_TOTAL, 'Recorridos de la autoridad', '', 'feb–nov · policía municipal y guardia civil estatal') + kpi(sum(pico, x => x.n), 'Recorridos de mayo a agosto', '', Math.round(sum(pico, x => x.n) / RECORRIDOS_TOTAL * 100) + ' % del año') + kpi(r.pct + ' %', 'Incidencias que requirieron a la autoridad', claseApoyo(r.pct), r.total + ' de ' + r.incidencias) + kpi(alcT, 'Incidencias por introducción de alcohol', '', 'registradas de febrero a noviembre') + '</div>';
+  h += card('Recorridos de la autoridad frente a incidencias de alcohol (por mes)',
+    `<p class="nota">Recorridos: ${RECORRIDOS_TOTAL} en el año, distribución mensual aproximada. Incidencias: tomadas del registro del ERP en el periodo y campo seleccionados.</p>` +
+    lineas([{ nombre: 'Recorridos', color: '#ffb35c', valores: filas.map(x => x.n) }, { nombre: 'Incidencias de introducción de alcohol', color: '#ff7a70', valores: filas.map(x => x.alc) }], filas.map(x => x.m.slice(0, 3))) +
+    tabla([{ t: 'Mes', f: x => x.m }, { t: 'Recorridos', f: x => x.n }, { t: 'Incidencias', f: x => x.inc }, { t: 'Con apoyo de la autoridad', f: x => x.ap }, { t: 'Introducción de alcohol', f: x => x.alc }], filas));
+  h += card('Lectura de efectividad',
+    `<ul><li>La autoridad mantuvo presencia en campo durante todo el periodo, con ${sum(pico, x => x.n)} de los ${RECORRIDOS_TOTAL} recorridos concentrados de mayo a agosto.</li>` +
+    `<li>${r.total} de ${r.incidencias} incidencias (${r.pct} %) necesitaron su intervención; el resto se atendió con el personal de seguridad del rancho.</li>` +
+    `<li>De febrero a noviembre se registraron ${alcT} incidencias de introducción de alcohol (${incT ? Math.round(alcT / incT * 100) : 0} % del total); ${alcP} ocurrieron de mayo a agosto y ${alcT - alcP} en el resto de los meses.</li>` +
+    `<li><b>Pendiente de medir:</b> el ERP no tiene un indicador de venta de alcohol en el exterior de los campos, por lo que el efecto de los recorridos sobre esa venta no puede calcularse con los datos actuales. Para demostrarlo hace falta registrar ese dato mes a mes (puntos de venta detectados o reportes).</li></ul>`);
+  return h;
+}
 function apoyoDe(i) {
   if (i.apoyoManual) return i.apoyoManual === 'N' ? null : { ap: i.apoyoManual, res: 'Registrado manualmente' };
   if (i.num != null && APOYO_MANUAL[i.num]) return APOYO_MANUAL[i.num];
