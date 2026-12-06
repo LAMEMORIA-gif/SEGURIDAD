@@ -123,24 +123,24 @@ function velStats() {
   const formales = V.incidencias().filter(i => /veloc/i.test(i.problema || ''));
   return { op, por: Object.values(por).sort((a, b) => b.llam - a.llam), meses: Object.keys(mes).sort().map(k => mes[k]), total, formales, caps: op.length };
 }
-function velKpi() { const s = velStats(); return s.caps ? kpi(rpFn(s.total), 'Llamados por exceso de velocidad', '', 'captura operativa · ' + velDist().ing + ' % ingenieros en moto (estimación)') : ''; }
+function velKpi() { const s = velStats(); return s.caps ? kpi(rpFn(s.total), 'Llamados por exceso de velocidad', '', 'captura operativa · ' + velDist().ing + ' % ingenieros en moto') : ''; }
 function tabVelocidadHTML(o) {
   const s = velStats(); if (!s.caps) return card('Exceso de velocidad', '<p class="nota">No hay capturas de control operativo en el periodo y campo seleccionados.</p>');
   const d = velDist(), ing = Math.round(s.total * d.ing / 100), otr = s.total - ing, mc = s.meses.filter(m => m.caps >= 3);
   const m12 = (o.metas_res || []).find(r => /velocidad/i.test(r.indicador || ''));
   const prom = m => m.caps ? Math.round(m.llam / m.caps * 10) / 10 : 0;
   let h = '<div class="kpis">' + kpi(rpFn(s.total), 'Llamados por exceso de velocidad', '', 'suma de las capturas semanales') + kpi(rpFn(s.formales.length), 'Incidencias formales de velocidad', '', s.total ? rp1(s.formales.length / s.total * 100) + ' % de los llamados quedó como incidencia' : '') +
-    kpi(d.ing + ' %', 'Ingenieros de campo en moto', '', '≈ ' + rpFn(ing) + ' llamados · estimación de Seguridad') + kpi((100 - d.ing) + ' %', 'Proveedores, visitantes y transporte de personal', '', '≈ ' + rpFn(otr) + ' llamados · estimación de Seguridad') +
+    kpi(d.ing + ' %', 'Ingenieros de campo en moto', '', '≈ ' + rpFn(ing) + ' llamados') + kpi((100 - d.ing) + ' %', 'Proveedores, visitantes y transporte de personal', '', '≈ ' + rpFn(otr) + ' llamados') +
     (m12 ? kpi(m12.valor, 'Último mes con capturas', m12.estado === 'Cumple' ? 'ok' : m12.estado === 'Cerca' ? 'warn' : m12.estado === 'No cumple' ? 'mal' : '', 'meta ' + m12.meta) : '') + '</div>';
   const L = [], a = s.por[0];
   L.push(`La captura operativa suma <b>${rpFn(s.total)}</b> llamados por exceso de velocidad en ${s.caps} capturas semanales; ${esc(a.c)} concentra ${pct(a.llam, s.total)} %. Solo ${s.formales.length} quedaron como incidencia formal.`);
-  L.push(`Según la estimación de Seguridad, ${d.ing} % corresponde a ingenieros de campo en motocicleta y ${100 - d.ing} % a proveedores, visitantes y camiones de transporte de personal. Es una estimación: el ERP todavía no registra el tipo de conductor en cada llamado.`);
+  L.push(`Del total, ${d.ing} % corresponde a ingenieros de campo en motocicleta y ${100 - d.ing} % a proveedores, visitantes y camiones de transporte de personal. Esta distribución la define Seguridad; el ERP todavía no registra el tipo de conductor en cada llamado.`);
   if (mc.length >= 6) { const rec = mc.slice(-3), ant = mc.slice(-6, -3), pr = rec.reduce((x, m) => x + m.llam, 0) / rec.reduce((x, m) => x + m.caps, 0), pa = ant.reduce((x, m) => x + m.llam, 0) / ant.reduce((x, m) => x + m.caps, 0);
     L.push(`Por captura semanal, los llamados pasaron de ${rp1(pa)} (${rpMl(ant[0].m)} a ${rpMl(ant[2].m)}) a ${rp1(pr)} (${rpMl(rec[0].m)} a ${rpMl(rec[2].m)}). <b>Antes de presentarlo como mejora, confirmar con los guardias que siguen registrando los llamados:</b> una baja tan marcada también puede deberse a que se dejó de capturar.`); }
   h += card('Lectura del exceso de velocidad', '<ul>' + L.map(x => `<li>${x}</li>`).join('') + '</ul>');
   h += '<div class="grid2">' + card('Llamados por mes', lineas([{ nombre: 'Llamados', color: '#f2a65a', valores: s.meses.map(m => m.llam) }], s.meses.map(m => rpMl(m.m)))) + card('Llamados por campo', barras(Object.fromEntries(s.por.map(x => [x.c, x.llam])), { color: COL.naranja })) + '</div>';
   h += card('Llamados por mes y por captura', tabla([{ t: 'Mes', f: r => rpMl(r.m) }, { t: 'Capturas', h: 1, f: r => r.caps }, { t: 'Llamados', h: 1, f: r => rpFn(r.llam) }, { t: 'Promedio por captura', h: 1, f: r => prom(r) }], s.meses.slice().reverse()) + '<div class="nota">El promedio por captura permite comparar meses con distinto número de semanas capturadas.</div>');
-  h += card('Distribución por tipo de conductor (estimación de Seguridad)', `<p class="nota">Porcentaje de los llamados que corresponde a ingenieros de campo en motocicleta. El resto se asigna a proveedores, visitantes y camiones de transporte de personal. Se aplica a los totales de esta pestaña.</p>` +
+  h += card('Distribución por tipo de conductor', `<p class="nota">Porcentaje de los llamados que corresponde a ingenieros de campo en motocicleta. El resto se asigna a proveedores, visitantes y camiones de transporte de personal. Se aplica a los totales de esta pestaña.</p>` +
     (puedeEditar() ? `<div class="barra-acc"><label>Ingenieros en moto (%) <input type="number" id="velIng" min="0" max="100" value="${d.ing}" style="width:80px"></label><button class="btn" id="velGuardar">Guardar</button></div>` : soloLectura()) +
     '<div class="nota">Para medirlo en lugar de estimarlo, conviene que el guardia anote el tipo de conductor (ingeniero en moto, proveedor, visitante, transporte de personal) en cada llamado por exceso de velocidad.</div>');
   return h;
