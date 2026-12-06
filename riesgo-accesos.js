@@ -3,6 +3,10 @@
    No modifica datos ni el índice de riesgo: solo los resume y los pone en el análisis. */
 'use strict';
 const ACC_NOCHE = h => h >= 22 || h < 6;
+// Permanencia excedida para el índice: solo cuenta si hay hora de salida y fue larga, o si la persona sigue dentro hace menos de 24 h.
+// Un acceso sin salida con más de 24 h es falta de captura (se muestra aparte), no exceso de permanencia.
+const accSinSalidaVieja = a => !a.horaSalida && Date.now() - a.horaIngreso > 864e5;
+const accExcedidoIdx = a => a.horaSalida ? (tiempoDentroH(a) > 4 && !/transporte de personal/i.test(a.motivoVisita || '') && tiempoDentroH(a) > 14) : (!accSinSalidaVieja(a) && accesoExcedido(a));
 function accStats() {
   const ac = V.accesos(), ahora = Date.now(), n = ac.length;
   const sinSalida = ac.filter(a => !a.horaSalida);
@@ -54,7 +58,7 @@ function tabAccesosHTML(o) {
   const L = [];
   L.push(`Se registraron <b>${rpFn(n)}</b> accesos (${s.porDia} por día). ${esc(top.campo)} concentra ${top.pct} % y el motivo más frecuente es “${esc(tm[0])}” (${pct(tm[1], n)} %).`);
   L.push(`La hora con más ingresos es las ${String(pico).padStart(2, '0')}:00 (${horas[pico]} accesos); ${pct(s.noche.length, n)} % entra entre las 22:00 y las 06:00.`);
-  if (s.olvidadas.length) L.push(`<b>Calidad de captura:</b> ${rpFn(s.olvidadas.length)} accesos (${pct(s.olvidadas.length, n)} %) no tienen hora de salida y llevan más de 24 horas. Mientras no se capture la salida, no se puede saber cuánto tiempo estuvo dentro cada visitante, y el índice de accesos puede verse peor de lo real porque esos registros cuentan como permanencia excedida.`);
+  if (s.olvidadas.length) L.push(`<b>Calidad de captura:</b> ${rpFn(s.olvidadas.length)} accesos (${pct(s.olvidadas.length, n)} %) no tienen hora de salida y llevan más de 24 horas. Mientras no se capture la salida no se puede saber cuánto tiempo estuvo dentro cada visitante. Estos registros se cuentan como falta de captura y no suben el índice de riesgo de accesos.`);
   if (s.restr.length) L.push(`<b>Alerta:</b> ${s.restr.length} ingreso(s) coinciden con la lista restringida. Revisar caso por caso.`);
   if (pct(s.foto, n) < 90) L.push(`Solo ${pct(s.foto, n)} % de los accesos tiene foto de identificación; la meta razonable es 90 % o más.`);
   h += card('Lectura de los accesos', '<ul>' + L.map(x => `<li>${x}</li>`).join('') + '</ul><div class="nota">Mismo periodo y filtro de campo que la pantalla Control de acceso. El detalle por visitante está en esa pantalla.</div>');
@@ -62,6 +66,6 @@ function tabAccesosHTML(o) {
   h += '<div class="grid2">' + card('Accesos por franja', barras(franjas, { color: COL.naranja })) + card('Accesos por día de la semana', barras(dsem, { color: COL.verde })) + '</div>';
   h += card('Accesos por campo', tabla([{ t: 'Campo', f: r => r.campo }, { t: 'Accesos', h: 1, f: r => rpFn(r.n) }, { t: '% del total', h: 1, f: r => r.pct + ' %' }, { t: 'Permanencia prom.', h: 1, f: r => r.perm == null ? '—' : r.perm + ' min' }, { t: 'Sin salida +24 h', h: 1, f: r => r.so }, { t: 'De 22:00 a 06:00', h: 1, f: r => r.noche }, { t: 'Lista restringida', h: 1, f: r => r.restr ? pill(r.restr, 'mal') : '0' }, { t: 'Con foto ID', h: 1, f: r => r.foto + ' %' }, { t: 'Riesgo de accesos (0-100)', h: 1, f: r => r.riesgo == null ? '—' : pill(r.riesgo, nivelRiesgo(r.riesgo)[1]) }], filaCampo));
   h += '<div class="grid2">' + card('Motivos de visita', barras(por(a => a.motivoVisita || 'Sin motivo'), { color: COL.naranja })) + card('Tipo de visitante', barras(por(a => a.tipoPersona || 'Sin tipo'), { color: COL.verde })) + card('Empresas de procedencia (las 10 con más accesos)', barras(emp, { color: COL.azul, max: 10 })) + card('Área / persona visitada', barras(por(a => a.areaVisita || 'Sin dato'), { color: COL.gris, max: 10 })) + '</div>';
-  h += '<div class="nota">El “riesgo de accesos” es el componente de accesos del índice por campo (permanencia excedida y lista restringida). Los accesos sin salida con más de 4 horas cuentan como permanencia excedida, por eso conviene que la caseta capture siempre la salida.</div>';
+  h += '<div class="nota">El “riesgo de accesos” es el componente de accesos del índice por campo (permanencia excedida y lista restringida). Los accesos sin salida con más de 24 horas se cuentan como falta de captura y no como permanencia excedida; aun así conviene que la caseta capture siempre la salida.</div>';
   return h;
 }

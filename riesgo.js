@@ -43,7 +43,7 @@ function calcRiesgoPorCampo(rango) {
     const huecos = falt.filter(f => f.campo === campo);
     const cumpl = rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : null;
     if (hayRondines && histRondines) comp.ron = rs.length ? Math.min(100, (100 - cumpl) + huecos.length * 25) : 100;
-    const exced = ac.filter(a => a.horaSalida ? (tiempoDentroH(a) > 4 && !/transporte de personal/i.test(a.motivoVisita || '') && tiempoDentroH(a) > 14) : accesoExcedido(a)).length;
+    const exced = ac.filter(accExcedidoIdx).length, sinSal = ac.filter(accSinSalidaVieja).length;
     const restr = ac.filter(restringido).length;
     if (hayAccesos && ac.length) comp.acc = Math.min(100, pct(exced, ac.length) * 2 + restr * 30);
     if (hayRH) comp.rh = Math.min(100, (rh.length / sem) / 5 * 100);
@@ -54,7 +54,7 @@ function calcRiesgoPorCampo(rango) {
     const puntos = pes ? Math.round(tot / pes) : 0; const [nivel, clase] = nivelRiesgo(puntos);
     const probs = groupCount(inc, i => i.problema); const top = Object.entries(probs).sort((a, b) => b[1] - a[1])[0];
     const deps = groupCount(inc, i => i.depto); const topD = Object.entries(deps).sort((a, b) => b[1] - a[1])[0];
-    return { campo, puntos, nivel, clase, comp, opSem: ops.length, rondines: rs.length, cumpl, accesos: ac.length, incidencias: inc.length, inasist: rh.length, exced, restr, huecos, graves, ptsInc, top, topD, incList: inc };
+    return { campo, puntos, nivel, clase, comp, opSem: ops.length, rondines: rs.length, cumpl, accesos: ac.length, sinSal, incidencias: inc.length, inasist: rh.length, exced, restr, huecos, graves, ptsInc, top, topD, incList: inc };
   });
 }
 function riesgoGlobal(rs) {
@@ -72,6 +72,7 @@ function sugerencias(r) {
   if (r.top && r.top[1] >= 2) s.push(`Incidencias recurrentes de “${r.top[0]}” (${r.top[1]}): ${r.topD ? 'trabajar con ' + r.topD[0] + ' ' : ''}una plática o acción preventiva específica y dar seguimiento semanal.`);
   if (r.graves > 0) s.push(`${r.graves} incidencia(s) grave(s) (peso 4-5): dar seguimiento caso por caso con RH y Previsión Social y documentar las acciones.`);
   if (r.exced > 0) s.push(`${r.exced} visita(s) con permanencia excedida: reforzar en caseta el registro de salida y la verificación de tiempos.`);
+  if (r.sinSal > 0) s.push(`${r.sinSal} acceso(s) sin hora de salida con más de 24 horas: capturar siempre la salida en caseta (no se cuentan como permanencia excedida, pero sin salida no se puede medir el tiempo dentro).`);
   if (r.restr > 0) s.push(`${r.restr} ingreso(s) de personas/vehículos de la lista restringida: informar a gerencia y reforzar el filtro de acceso.`);
   if (r.comp.op != null && r.comp.op >= 50) s.push(`Control operativo con riesgo ${Math.round(r.comp.op)}/100: revisar revisiones físicas en accesos, sellos de tráileres, bitácoras de inocuidad y robos reportados en la captura semanal del campo.`);
   if (r.comp.rh != null && r.comp.rh >= 50) s.push('Ausentismo alto: revisar cobertura del rol de guardias y los puntos que quedan con menos elementos.');
@@ -98,7 +99,7 @@ registrarVista({
       { t: 'Campo', f: r => r.campo }, { t: 'Riesgo', h: 1, f: r => pill(r.puntos + ' · ' + r.nivel, r.clase) }, { t: 'Cambio', f: delta },
       ...Object.keys(ETQ_COMP).map(kk => ({ t: ETQ_COMP[kk], h: 1, f: r => r.comp[kk] == null ? '<span class="nota">sin datos</span>' : pill(Math.round(r.comp[kk]), nivelRiesgo(r.comp[kk])[1]) })),
       { t: 'Principal problema', f: r => r.top ? r.top[0] + ' (' + r.top[1] + ')' : '—' }
-    ], vis) + `<div class="nota">Método: índice 0-100 = promedio ponderado de Incidencias (35%, severidad por semana; 10 puntos/semana = 100), Rondines (20%, faltante de cumplimiento + huecos), Control operativo (20%, puntuación de riesgo semanal de la captura de campo: accesos, sellos, bitácoras, robos y rondines), Accesos (15%, visitas con tiempo excedido y lista restringida) y Personal (10%, inasistencias por semana). Los componentes sin datos se excluyen y los pesos se reajustan. Niveles: Bajo &lt;25, Medio 25-49, Alto 50-74, Crítico ≥75.</div>`) +
+    ], vis) + `<div class="nota">Método: índice 0-100 = promedio ponderado de Incidencias (35%, severidad por semana; 10 puntos/semana = 100), Rondines (20%, faltante de cumplimiento + huecos), Control operativo (20%, puntuación de riesgo semanal de la captura de campo: accesos, sellos, bitácoras, robos y rondines), Accesos (15%, visitas con tiempo excedido y lista restringida; los accesos sin salida con más de 24 h se cuentan aparte como falta de captura) y Personal (10%, inasistencias por semana). Los componentes sin datos se excluyen y los pesos se reajustan. Niveles: Bajo &lt;25, Medio 25-49, Alto 50-74, Crítico ≥75.</div>`) +
       card('Propuestas de mejora por campo (rondines, control operativo, accesos y personal)', vis.filter(r => r.puntos > 0 || r.incidencias || r.rondines || r.opSem).sort((a, b) => b.puntos - a.puntos).map(r => `<div class="prop"><h4>${esc(r.campo)} ${pill(r.puntos + ' · ' + r.nivel, r.clase)}</h4><ul>${sugerencias(r).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('') || '<div class="vacio">Sin datos suficientes en este periodo</div>');
     sec.t4 = sec.t4.replace('<div id="rpPond"></div>', pond);
     sec.t1 = rmTendenciaHTML() + sec.t1; sec.t4 = rmMapaCalorCard() + sec.t4; sec.t10 = rmComparativoCard(); sec.trec = tabRecorridosHTML(); sec.tcon = tabConclusionesHTML(o); sec.tacc = tabAccesosHTML(o); sec.t6 = sec.t6 + rmAccionesCard();

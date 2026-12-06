@@ -156,7 +156,7 @@ function rmMetricas([d, h]) {
     inc: inc.length, pts: sum(inc, pesoDe), graves: inc.filter(i => pesoDe(i) >= 4).length,
     abiertas: inc.filter(i => !/conclu|cerrad|resuelt/i.test(i.estatus || '')).length,
     rond: rs.length, cumplRond: rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : null,
-    acc: ac.length, excedidas: ac.filter(a => a.horaSalida ? tiempoDentroH(a) > 4 && !/transporte de personal/i.test(a.motivoVisita || '') && tiempoDentroH(a) > 14 : accesoExcedido(a)).length,
+    acc: ac.length, excedidas: ac.filter(accExcedidoIdx).length,
     opCap: op.length, opRiesgo: pts.length ? Math.round(sum(pts, v => v) / pts.length * 10) / 10 : null, opRond: rp ? Math.round(rr / rp * 1000) / 10 : null, dec,
     inasist: rh.length, indice: rsAll.some(r => Object.keys(r.comp || {}).length) ? riesgoGlobal(rsAll).puntos : null, porCampo: rsAll
   };
