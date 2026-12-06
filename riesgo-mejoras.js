@@ -208,3 +208,4 @@ if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 't10')) rpTabs.s
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'trec')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't9') + 1, 0, ['trec', 'Recorridos de la autoridad']);
 
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tcon')) rpTabs.splice(1, 0, ['tcon', 'Conclusiones']);
+if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tacc')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't5') + 1, 0, ['tacc', 'Accesos en el periodo']);

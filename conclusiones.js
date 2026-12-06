@@ -10,6 +10,7 @@ const conN = v => v == null || isNaN(v) ? '—' : String(Math.round(v * 10) / 10
 
 // Estado actual (todo calculado con rpCompute y los datos vivos)
 function conBuild(o) {
+  if (typeof accAjustaEval === 'function') accAjustaEval(o);
   const k = o.kpi, ref = o.ref, dia = 864e5;
   const semC = o.inc_sem_tot.slice().sort((a, b) => a.inicio < b.inicio ? 1 : -1).filter(r => rpIso(rpU(r.inicio) + 6 * dia) <= k.inc_hasta); // semanas completas, recientes primero
   const ult = semC.slice(0, 4), prev = semC.slice(4, 8);
