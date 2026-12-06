@@ -9,6 +9,15 @@ const MOTIVO_TRANSPORTE_REGIONAL = 'Transporte de personal regional';
 const QR_EMITIDOS_KEY = 'control_acceso_panel_invitaciones_v1';
 const QR_UNIDADES_KEY = 'control_acceso_panel_unidades_v1';
 const QR_LLAVES_LS = ['control_acceso_qr_clave_v1', QR_EMITIDOS_KEY, QR_UNIDADES_KEY];
+
+let qrClaveTimer = null;
+function qrOcultarClave(msg){
+  const box = document.getElementById('qrClaveBox'); if(!box) return;
+  clearTimeout(qrClaveTimer); qrClaveTimer = null;
+  const cv = document.getElementById('qrClaveCanvas'); if(cv){ cv.getContext('2d').clearRect(0,0,cv.width,cv.height); cv.width = 0; cv.height = 0; }
+  box.classList.add('hidden');
+  if(msg) qrMsg('qrClaveMsg', msg, true);
+}
 let QR_ABIERTO = false, qrUltimo = null; // qrUltimo = {codigo, link, mensaje, telefono, lineas}
 
 function qrEspejar() { // copia en la base del ERP lo guardado en el navegador, para que entre en el respaldo completo
@@ -50,7 +59,7 @@ function cardInvitacionesQR() {
         <div class="f-full"><div class="fmsg" id="qrClaveMsg"></div></div>
         <div class="f-full qr-box hidden" id="qrClaveBox">
           <canvas id="qrClaveCanvas"></canvas>
-          <div class="qr-box-txt"><b>QR de configuración de caseta</b><br>Desde la app del guardia: "🔑 QR de visitas" → "Escanear QR de configuración". No lo comparta con visitantes.</div>
+          <div class="qr-box-txt"><b>QR de configuración de caseta</b><br>Desde la app del guardia: "🔑 QR de visitas" → "Escanear QR de configuración". No lo comparta con visitantes.<br><button type="button" class="btn sec" id="btnQROcultarClave" style="margin-top:8px">Ocultar QR</button><div style="font-size:12px;margin-top:6px">Se oculta solo al minuto. Cuando todas las casetas estén configuradas, ocúltelo.</div></div>
         </div>
 
         <div class="qrp-sub">2 · Nueva invitación o pase</div>
@@ -273,7 +282,7 @@ function bindInvitacionesQR(el) {
   function qrUrlVisita(hash){ return QR_VISITA_URL+'#'+hash; }
 
   if(QR_ABIERTO) document.getElementById('panelQR').classList.add('open');
-  document.getElementById('panelQRHead').addEventListener('click', ()=>{ QR_ABIERTO = document.getElementById('panelQR').classList.toggle('open'); });
+  document.getElementById('panelQRHead').addEventListener('click', ()=>{ QR_ABIERTO = document.getElementById('panelQR').classList.toggle('open'); if(!QR_ABIERTO) qrOcultarClave(); });
 
   // --- clave compartida ---
   document.getElementById('qrClave').value = QA.leerClave();
@@ -292,10 +301,12 @@ function bindInvitacionesQR(el) {
     const c = document.getElementById('qrClave').value.trim() || QA.leerClave();
     if(c.length < 8){ qrMsg('qrClaveMsg', 'Primero genere o escriba una clave y guárdela.', false); return; }
     const box = document.getElementById('qrClaveBox');
-    if(!box.classList.contains('hidden')){ box.classList.add('hidden'); return; }
+    if(!box.classList.contains('hidden')){ qrOcultarClave(); return; }
     QA.dibujarQR(document.getElementById('qrClaveCanvas'), QA.codigoClave(c), 440);
     box.classList.remove('hidden');
+    clearTimeout(qrClaveTimer); qrClaveTimer = setTimeout(()=>qrOcultarClave('QR de configuración ocultado automáticamente.'), 60000);
   });
+  document.getElementById('btnQROcultarClave').addEventListener('click', ()=>qrOcultarClave('QR de configuración ocultado.'));
 
   // --- formulario ---
   function qrAplicarTipo(){
