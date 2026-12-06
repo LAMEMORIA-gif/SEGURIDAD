@@ -209,3 +209,4 @@ if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'trec')) rpTabs.
 
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tcon')) rpTabs.splice(1, 0, ['tcon', 'Conclusiones']);
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tacc')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't5') + 1, 0, ['tacc', 'Accesos en el periodo']);
+if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tareg')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 'tacc') + 1, 0, ['tareg', 'Accesos registrados']);

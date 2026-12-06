@@ -69,3 +69,44 @@ function tabAccesosHTML(o) {
   h += '<div class="nota">El “riesgo de accesos” es el componente de accesos del índice por campo (permanencia excedida y lista restringida). Los accesos sin salida con más de 24 horas se cuentan como falta de captura y no como permanencia excedida; aun así conviene que la caseta capture siempre la salida.</div>';
   return h;
 }
+
+/* ---- Accesos registrados en el control operativo (suma de las capturas semanales de los guardias) ----
+   Son los mismos números de la pantalla Control operativo de campo: personas y vehículos que pasaron por las puertas
+   (regionales + acasillados + visitantes + proveedores + vehiculares). No es lo mismo que la bitácora de la caseta
+   (pestaña Accesos en el periodo), que registra una por una las visitas con su identificación. */
+function accOpStats() {
+  const op = V.operativo(), S = {}, tipos = [['regReal', 'regProg', 'Regionales'], ['acasReal', 'acasProg', 'Acasillados'], ['visReal', 'visProg', 'Visitantes'], ['provReal', 'provProg', 'Proveedores'], ['vehReal', 'vehProg', 'Vehiculares']];
+  const sumar = l => { const v = {}; l.forEach(x => { const r = opRaw(x); ['regReal', 'regProg', 'acasReal', 'acasProg', 'visReal', 'visProg', 'provReal', 'provProg', 'vehReal', 'vehProg', 'saludosReal', 'saludosEsp', 'accesosSinRev', 'puertasAbiertas', 'golosinas', 'cigarros', 'articulos', 'drogas', 'envasesVidrio'].forEach(k => v[k] = (v[k] || 0) + (+r[k] || 0)); v.total = (v.total || 0) + accesosOp(x); }); return v; };
+  const T = sumar(op), prog = T.regProg + T.acasProg + T.visProg + T.provProg + T.vehProg, real = T.regReal + T.acasReal + T.visReal + T.provReal + T.vehReal;
+  const dec = T.golosinas + T.cigarros + T.articulos + T.drogas + T.envasesVidrio;
+  return { op, T, tipos, prog, real, dec, sumar, caps: op.length, total: T.total };
+}
+function accOpKpi() { const s = accOpStats(); return s.caps ? kpi(rpFn(s.total), 'Accesos registrados (control operativo)', '', 'regionales + acasillados + visitantes + proveedores + vehiculares') : ''; }
+
+function tabAccesosRegHTML(o) {
+  const s = accOpStats(); if (!s.caps) return card('Accesos registrados', '<p class="nota">No hay capturas de control operativo en el periodo y campo seleccionados.</p>');
+  const { T, tipos, prog, real, dec } = s;
+  const semanas = new Set(s.op.map(x => isoDia(x.fecha))).size, pcum = prog ? rp1(real / prog * 100) : null, ult = isoDia(Math.max(...s.op.map(x => x.fecha)));
+  let h = '<div class="kpis">' + kpi(rpFn(s.total), 'Accesos registrados', '', 'regionales + acasillados + visitantes + proveedores + vehiculares') +
+    tipos.map(t => kpi(rpFn(T[t[0]]), t[2], '', pct(T[t[0]], s.total) + ' % del total')).join('') +
+    kpi(pcum == null ? '—' : pcum + ' %', 'Revisiones realizadas vs. programadas', pcum == null ? '' : pcum >= 90 ? 'ok' : pcum >= 75 ? 'warn' : 'mal', rpFn(real) + ' de ' + rpFn(prog)) +
+    kpi(rpFn(T.accesosSinRev), 'Accesos sin revisión', T.accesosSinRev ? 'warn' : 'ok', prog ? rp1(T.accesosSinRev / Math.max(1, real) * 100) + ' % de lo revisado' : '') +
+    kpi(rpFn(T.puertasAbiertas), 'Puertas abiertas detectadas') + kpi(rpFn(dec), 'Artículos decomisados', '', real ? rp1(dec / real * 1000) + ' por cada 1,000 revisiones' : '') +
+    kpi(s.caps, 'Capturas semanales', '', semanas + ' semanas · última: ' + rpDl(ult)) + '</div>';
+  const L = [];
+  const pc = {}; s.op.forEach(x => (pc[x.campo] = pc[x.campo] || []).push(x));
+  const filas = Object.keys(pc).map(c => { const t = s.sumar(pc[c]), pr = t.regProg + t.acasProg + t.visProg + t.provProg + t.vehProg, re = t.regReal + t.acasReal + t.visReal + t.provReal + t.vehReal, d = t.golosinas + t.cigarros + t.articulos + t.drogas + t.envasesVidrio; return { campo: c, caps: pc[c].length, total: t.total, pct: pct(t.total, s.total), cum: pr ? rp1(re / pr * 100) : null, sinRev: t.accesosSinRev, puertas: t.puertasAbiertas, dec: d, dec1000: re ? rp1(d / re * 1000) : null }; }).sort((a, b) => b.total - a.total);
+  const f0 = filas[0], bajo = filas.filter(f => f.cum != null && f.cum < 90).sort((a, b) => a.cum - b.cum), alto = filas.filter(f => f.dec1000 != null).sort((a, b) => b.dec1000 - a.dec1000)[0];
+  L.push(`Los guardias reportaron <b>${rpFn(s.total)}</b> accesos en ${s.caps} capturas semanales; ${esc(f0.campo)} concentra ${f0.pct} %.`);
+  if (pcum != null) L.push(pcum >= 90 ? `Las revisiones realizadas llegan a ${pcum} % de las programadas.` : `Las revisiones realizadas llegan a ${pcum} % de las programadas; la meta es 90 % o más.`);
+  if (bajo.length) L.push('Campos por debajo de 90 % de revisiones: ' + bajo.slice(0, 4).map(f => esc(f.campo) + ' (' + f.cum + ' %)').join(', ') + '.');
+  if (alto && alto.dec1000 > 0) L.push(`Mayor tasa de decomisos: ${esc(alto.campo)}, con ${alto.dec1000} por cada 1,000 revisiones.`);
+  L.push('Aviso de lectura: este total viene de la captura semanal de los guardias. Si faltan semanas por capturar, el total queda corto; no es lo mismo que la bitácora de visitas de la caseta (pestaña Accesos en el periodo).');
+  h += card('Lectura de los accesos registrados', '<ul>' + L.map(x => `<li>${x}</li>`).join('') + '</ul>');
+  const meses = {}; s.op.forEach(x => { const m = isoDia(x.fecha).slice(0, 7); (meses[m] = meses[m] || []).push(x); });
+  const mk = Object.keys(meses).sort();
+  h += '<div class="grid2">' + card('Accesos registrados por mes', lineas([{ nombre: 'Accesos', color: '#4ea1ff', valores: mk.map(m => s.sumar(meses[m]).total) }], mk.map(m => rpMl(m)))) +
+    card('Accesos por tipo', barras(Object.fromEntries(tipos.map(t => [t[2], T[t[0]]])), { color: COL.azul })) + '</div>';
+  h += card('Accesos registrados por campo', tabla([{ t: 'Campo', f: r => r.campo }, { t: 'Capturas', h: 1, f: r => r.caps }, { t: 'Accesos', h: 1, f: r => rpFn(r.total) }, { t: '% del total', h: 1, f: r => r.pct + ' %' }, { t: 'Revisiones vs. prog.', h: 1, f: r => r.cum == null ? '—' : pill(r.cum + ' %', r.cum >= 90 ? 'ok' : r.cum >= 75 ? 'warn' : 'mal') }, { t: 'Sin revisión', h: 1, f: r => rpFn(r.sinRev) }, { t: 'Puertas abiertas', h: 1, f: r => rpFn(r.puertas) }, { t: 'Decomisos', h: 1, f: r => rpFn(r.dec) }, { t: 'Decomisos por 1,000 rev.', h: 1, f: r => r.dec1000 == null ? '—' : r.dec1000 }], filas));
+  return h;
+}
