@@ -83,7 +83,7 @@ const ETQ_COMP = { inc: 'Incidencias', ron: 'Rondines', op: 'Control operativo',
 registrarVista({
   id: 'riesgo', titulo: 'Análisis de riesgo', icono: '🛡️', grupo: 'General', render(el) {
     const o = rpCompute(), k = o.kpi, sec = rpTabsHTML(o), ev = o.eval;
-    let hh = `<div class="barra-acc"><button class="btn" id="rPrint">Imprimir / guardar PDF</button><button class="btn sec" id="rHtml">Descargar informe HTML</button></div><div id="informe">`;
+    let hh = `<div class="barra-acc"><button class="btn" id="rAct">🔄 Actualizar conclusiones</button><button class="btn sec" id="rPrint">Imprimir / guardar PDF</button><button class="btn sec" id="rHtml">Descargar informe HTML</button></div><div id="informe">`;
     hh += `<div class="informe-t"><h2>Análisis de riesgo · Rancho Agrícola La Memoria</h2><p>Incidencias del ${esc(rpDl(k.inc_desde))} al ${esc(rpDl(k.inc_hasta))} · control operativo del ${esc(rpDl(k.op_desde))} al ${esc(rpDl(k.op_hasta))} · Periodo: ${esc(etiquetaPeriodo())}${F.campo ? ' · Campo: ' + esc(campoEt()) : ''}</p></div>`;
     hh += `<p class="take">Previsión Social concentra <b>${rpPc(k.ps_pct)}</b> de las incidencias; <b>${rpPc(k.malla_pct)}</b> involucran la malla perimetral y <b>${rpPc(k.alc_pct)}</b> alcohol.</p>`;
     hh += `<p class="take"><b>${o.resumenMA.criticas}</b> alertas críticas y <b>${o.resumenMA.atencion}</b> de atención; <b>${o.resumenMA.cumplen}</b> de <b>${o.resumenMA.total}</b> metas cumplidas. Detalle en la pestaña Metas y alertas.</p>`;
@@ -101,11 +101,12 @@ registrarVista({
     ], vis) + `<div class="nota">Método: índice 0-100 = promedio ponderado de Incidencias (35%, severidad por semana; 10 puntos/semana = 100), Rondines (20%, faltante de cumplimiento + huecos), Control operativo (20%, puntuación de riesgo semanal de la captura de campo: accesos, sellos, bitácoras, robos y rondines), Accesos (15%, visitas con tiempo excedido y lista restringida) y Personal (10%, inasistencias por semana). Los componentes sin datos se excluyen y los pesos se reajustan. Niveles: Bajo &lt;25, Medio 25-49, Alto 50-74, Crítico ≥75.</div>`) +
       card('Propuestas de mejora por campo (rondines, control operativo, accesos y personal)', vis.filter(r => r.puntos > 0 || r.incidencias || r.rondines || r.opSem).sort((a, b) => b.puntos - a.puntos).map(r => `<div class="prop"><h4>${esc(r.campo)} ${pill(r.puntos + ' · ' + r.nivel, r.clase)}</h4><ul>${sugerencias(r).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('') || '<div class="vacio">Sin datos suficientes en este periodo</div>');
     sec.t4 = sec.t4.replace('<div id="rpPond"></div>', pond);
-    sec.t1 = rmTendenciaHTML() + sec.t1; sec.t4 = rmMapaCalorCard() + sec.t4; sec.t10 = rmComparativoCard(); sec.trec = tabRecorridosHTML(); sec.t6 = sec.t6 + rmAccionesCard();
+    sec.t1 = rmTendenciaHTML() + sec.t1; sec.t4 = rmMapaCalorCard() + sec.t4; sec.t10 = rmComparativoCard(); sec.trec = tabRecorridosHTML(); sec.tcon = tabConclusionesHTML(o); sec.t6 = sec.t6 + rmAccionesCard();
     hh += rpTabs.map(([id]) => `<div class="rp-sec" id="${id}" ${id === RP_TAB ? '' : 'hidden'}>${sec[id]}</div>`).join('');
     hh += '</div>';
     el.innerHTML = hh;
-    rmBind(el, o);
+    rmBind(el, o); conBind(el, o);
+    $('#rAct', el).onclick = () => { RP_TAB = 'tcon'; const b = $('#conAct', el); if (b) b.click(); };
     $$('.tabs [data-t]', el).forEach(b => b.onclick = () => { RP_TAB = b.dataset.t; $$('.tabs [data-t]', el).forEach(x => x.setAttribute('aria-selected', x === b)); $$('.rp-sec', el).forEach(x => x.hidden = x.id !== RP_TAB); });
     const bc = $('#rpApCsv', el); if (bc) bc.onclick = () => { const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; const fl = [['Fecha', 'Campo', 'Incidencia', 'Autoridad', 'Resultado', 'Estatus']].concat(o.apoyo.lista.map(filaApoyo).map(x => [fmtFecha(x.fecha), x.campo, x.problema, x.autoridad, x.resultado, x.estatus])); descargar('apoyo_policial_' + isoDia(Date.now()) + '.csv', '﻿' + fl.map(f => f.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); };
     $('#rPrint', el).onclick = () => window.print();

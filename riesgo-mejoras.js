@@ -206,3 +206,5 @@ function rmBind(el, o) {
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 't10')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't4') + 1, 0, ['t10', 'Comparativo']);
 
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'trec')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't9') + 1, 0, ['trec', 'Recorridos de la autoridad']);
+
+if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tcon')) rpTabs.splice(1, 0, ['tcon', 'Conclusiones']);
