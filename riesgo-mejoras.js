@@ -211,3 +211,4 @@ if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tcon')) rpTabs.
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tacc')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 't5') + 1, 0, ['tacc', 'Accesos en el periodo']);
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tareg')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 'tacc') + 1, 0, ['tareg', 'Accesos registrados']);
 if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'tvel')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 'tareg') + 1, 0, ['tvel', 'Exceso de velocidad']);
+if (typeof rpTabs !== 'undefined' && !rpTabs.some(t => t[0] === 'trob')) rpTabs.splice(rpTabs.findIndex(t => t[0] === 'tvel') + 1, 0, ['trob', 'Robos']);

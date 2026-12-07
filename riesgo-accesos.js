@@ -149,3 +149,35 @@ function velBind(el) {
   const b = $('#velGuardar', el); if (!b) return;
   b.onclick = async () => { const v = Math.round(+$('#velIng', el).value); if (isNaN(v) || v < 0 || v > 100) { toast('Escribe un porcentaje entre 0 y 100', 'error'); return; } await cfgSet(VEL_KEY, { ing: v }); if (typeof RP_TAB !== 'undefined') RP_TAB = 'tvel'; toast('Distribución guardada', 'ok'); const vw = VIEWS.find(x => x.id === 'riesgo'); if (vw) vw.render(el); };
 }
+
+/* ---- Robos: incidencias formales cuyo problema es un robo (combustible, fruta, prendas, vehículo, etc.) ---- */
+const ROBO_ETQ = { RoboComb: 'Combustible', RoboFruta: 'Fruta', RoboPrendas: 'Prendas y pertenencias', 'Auto Robo': 'Vehículo', RoboMat: 'Material y herramienta' };
+const roboTipo = p => ROBO_ETQ[p] || (/auto/i.test(p) ? 'Vehículo' : p.replace(/^robo\s*/i, '').trim() || 'Otro');
+function robStats() {
+  const l = V.incidencias().filter(i => /robo/i.test(i.problema || '')).map(i => ({ f: i.fecha, c: normCampo(i.campo) || 'Sin campo', t: roboTipo(i.problema || ''), est: i.estatus || '', ab: !/conclu|cerrad|resuelt/i.test(i.estatus || ''), peso: +i.peso || 0, mes: isoDia(i.fecha).slice(0, 7) }));
+  const tipos = {}; l.forEach(r => { const a = tipos[r.t] = tipos[r.t] || { t: r.t, n: 0, ab: 0 }; a.n++; if (r.ab) a.ab++; });
+  const op = V.operativo(), sOp = k => op.reduce((s, x) => s + (+opRaw(x)[k] || 0), 0);
+  return { l, n: l.length, tipos: Object.values(tipos).sort((a, b) => b.n - a.n), ab: l.filter(r => r.ab), totInc: V.incidencias().length, op: { comb: sOp('roboComb'), fruta: sOp('roboFruta'), mat: sOp('roboMat') } };
+}
+function robKpi() { const s = robStats(); return kpi(s.n, 'Robos registrados', s.ab.length ? 'warn' : '', s.tipos.slice(0, 3).map(t => t.n + ' ' + t.t.toLowerCase()).join(' · ')); }
+function tabRobosHTML(o) {
+  const s = robStats(); if (!s.n) return card('Robos', '<p class="nota">No hay incidencias de robo en el periodo y campo seleccionados.</p>');
+  const campos = [...new Set(s.l.map(r => r.c))].sort((a, b) => s.l.filter(r => r.c === b).length - s.l.filter(r => r.c === a).length);
+  const conCasos = [...new Set(s.l.map(r => r.mes))].sort(), meses = []; // incluye los meses sin casos para que la gráfica no oculte los ceros
+  for (let [y, m] = conCasos[0].split('-').map(Number); y * 12 + m <= +conCasos[conCasos.length - 1].slice(0, 4) * 12 + +conCasos[conCasos.length - 1].slice(5); m++) { if (m > 12) { m = 1; y++; } meses.push(y + '-' + String(m).padStart(2, '0')); }
+  let h = '<div class="kpis">' + kpi(s.n, 'Robos registrados', '', rp1(s.n / Math.max(1, s.totInc) * 100) + ' % de las incidencias') + s.tipos.map(t => kpi(t.n, 'Robo de ' + t.t.toLowerCase(), t.ab ? 'warn' : '', t.ab ? t.ab + ' sin concluir' : 'todos concluidos')).join('') + kpi(s.ab.length, 'Sin concluir', s.ab.length ? 'warn' : 'ok', (s.n - s.ab.length) + ' concluidos') + '</div>';
+  const L = [], tp = s.tipos[0], cp = campos[0], mp = meses.slice().sort((a, b) => s.l.filter(r => r.mes === b).length - s.l.filter(r => r.mes === a).length)[0];
+  L.push(`Se han registrado <b>${s.n}</b> robos como incidencia formal: ` + s.tipos.map(t => `${t.n} de ${esc(t.t.toLowerCase())}`).join(', ') + '.');
+  L.push(`${esc(cp)} concentra ${s.l.filter(r => r.c === cp).length} casos y el mayor tipo es ${esc(tp.t.toLowerCase())} (${pct(tp.n, s.n)} %). El mes con más casos fue ${rpMl(mp)} (${s.l.filter(r => r.mes === mp).length}).`);
+  if (meses.length >= 6) { const rec = meses.slice(-3), ant = meses.slice(-6, -3), nr = s.l.filter(r => rec.includes(r.mes)).length, na = s.l.filter(r => ant.includes(r.mes)).length; L.push(`En los últimos 3 meses con casos (${rpMl(rec[0])} a ${rpMl(rec[2])}) hubo ${nr} robos contra ${na} en los 3 anteriores.`); }
+  L.push(s.ab.length ? `${s.ab.length} caso(s) siguen sin concluir; el detalle está más abajo.` : 'Todos los casos están concluidos.');
+  if (s.op.comb + s.op.fruta + s.op.mat) L.push(`Además, la captura operativa semanal reportó ${s.op.comb} robo(s) de combustible, ${s.op.fruta} de fruta y ${s.op.mat} de material. Pueden coincidir con las incidencias de arriba, por lo que no se suman.`);
+  L.push('Solo cuenta las incidencias cuyo problema es un robo; un robo registrado bajo otra categoría (por ejemplo, alteración del orden) no aparece aquí.');
+  h += card('Lectura de los robos', '<ul>' + L.map(x => `<li>${x}</li>`).join('') + '</ul>');
+  h += '<div class="grid2">' + card('Robos por mes', lineas([{ nombre: 'Robos', color: '#e5675d', valores: meses.map(m => s.l.filter(r => r.mes === m).length) }], meses.map(rpMl))) + card('Robos por tipo', barras(Object.fromEntries(s.tipos.map(t => [t.t, t.n])), { color: COL.naranja })) + '</div>';
+  h += card('Robos por tipo', tabla([{ t: 'Tipo de robo', f: r => r.t }, { t: 'Casos', h: 1, f: r => r.n }, { t: '% de los robos', h: 1, f: r => pct(r.n, s.n) + ' %' }, { t: 'Sin concluir', h: 1, f: r => r.ab ? pill(r.ab, 'warn') : '0' }, { t: 'Concluidos', h: 1, f: r => r.n - r.ab }], s.tipos));
+  h += card('Robos por campo y tipo', tabla([{ t: 'Campo', f: r => r }, ...s.tipos.map(t => ({ t: t.t, h: 1, f: r => s.l.filter(x => x.c === r && x.t === t.t).length || '' })), { t: 'Total', h: 1, f: r => '<b>' + s.l.filter(x => x.c === r).length + '</b>' }], campos));
+  h += card('Robos por mes y tipo', tabla([{ t: 'Mes', f: r => rpMl(r) }, ...s.tipos.map(t => ({ t: t.t, h: 1, f: r => s.l.filter(x => x.mes === r && x.t === t.t).length || '' })), { t: 'Total', h: 1, f: r => '<b>' + s.l.filter(x => x.mes === r).length + '</b>' }], meses.slice().reverse()));
+  if (s.ab.length) h += card('Robos sin concluir', tabla([{ t: 'Fecha', f: r => rpDl(isoDia(r.f)) }, { t: 'Campo', f: r => r.c }, { t: 'Tipo', f: r => r.t }, { t: 'Estatus', f: r => r.est }, { t: 'Días abiertos', h: 1, f: r => Math.round((Date.now() - r.f) / 864e5) }], s.ab.sort((a, b) => a.f - b.f)) + '<div class="nota">El detalle de cada caso está en la pantalla Incidencias.</div>');
+  return h;
+}
