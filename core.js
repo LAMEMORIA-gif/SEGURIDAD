@@ -586,12 +586,12 @@ async function restaurarRespaldo(resp, reemplazar) {
 // ---------- navegación ----------
 const VIEWS = []; // {id, titulo, icono, grupo, roles, render}
 function registrarVista(v) { VIEWS.push(v); }
-let VISTA_ACTUAL = 'resumen';
+let VISTA_ACTUAL = 'riesgo'; // pantalla de inicio: Análisis de riesgo (el Resumen gerencial se retiró del menú)
 function irA(id) { VISTA_ACTUAL = id; location.hash = id; renderApp(); }
 function renderNav() {
   const grupos = {};
   VIEWS.forEach(v => { (grupos[v.grupo] = grupos[v.grupo] || []).push(v); });
-  $('#nav').innerHTML = Object.entries(grupos).map(([g, vs]) => `<div class="nav-grupo">${esc(g)}</div>` + vs.filter(v => !v.soloAdmin || esAdmin()).map(v => `<button class="nav-b ${v.id === VISTA_ACTUAL ? 'act' : ''}" data-v="${v.id}"><span>${v.icono}</span>${esc(v.titulo)}</button>`).join('')).join('');
+  $('#nav').innerHTML = Object.entries(grupos).map(([g, vs]) => `<div class="nav-grupo">${esc(g)}</div>` + vs.filter(v => !v.oculta && (!v.soloAdmin || esAdmin())).map(v => `<button class="nav-b ${v.id === VISTA_ACTUAL ? 'act' : ''}" data-v="${v.id}"><span>${v.icono}</span>${esc(v.titulo)}</button>`).join('')).join('');
   $$('#nav .nav-b').forEach(b => b.onclick = () => { irA(b.dataset.v); document.body.classList.remove('menu-abierto'); });
 }
 function barraFiltros() {
@@ -694,6 +694,6 @@ function mostrarLogin() {
 }
 function entrarApp() {
   $('#app').style.display = ''; $('#quien').textContent = SESION.nombre + ' · ' + ROLES[SESION.rol].split(' (')[0];
-  const h = location.hash.replace('#', ''); if (VIEWS.find(v => v.id === h)) VISTA_ACTUAL = h; else VISTA_ACTUAL = 'resumen';
+  const h = location.hash.replace('#', ''); if (VIEWS.find(v => v.id === h && !v.oculta)) VISTA_ACTUAL = h; else VISTA_ACTUAL = 'riesgo';
   renderApp();
 }

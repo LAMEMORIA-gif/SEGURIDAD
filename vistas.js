@@ -30,7 +30,7 @@ document.addEventListener('click', e => {
 
 // ============ RESUMEN GERENCIAL ============
 registrarVista({
-  id: 'resumen', titulo: 'Resumen gerencial', icono: '📊', grupo: 'General', render(el) {
+  id: 'resumen', titulo: 'Resumen gerencial', icono: '📊', grupo: 'General', oculta: true, render(el) {
     const rs = V.rondines(), ac = V.accesos(), inc = V.incidencias(), rh = V.rh(), [opD, opH] = rangoPeriodo(), opv = DATA.operativo.filter(x => x.fecha >= (opD || 0) - 6 * 864e5 && x.fecha <= opH && enCampo(x.campo)); // misma ventana que el índice: incluye la semana que empezó antes del periodo
     const opPts = opv.map(puntajeOperativo).filter(v => v != null), opProm = opPts.length ? Math.round(sum(opPts, v => v) / opPts.length) : null;
     const cumpl = rs.length ? Math.round(sum(rs, cumplimientoRondin) / rs.length * 10) / 10 : 0;
