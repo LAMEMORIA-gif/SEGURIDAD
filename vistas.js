@@ -614,7 +614,13 @@ registrarVista({
           const ini = LEGADO.lunesISO(anio, sem), raw = { ubicacion: campo, anio, sem };
           $$('[data-k]', d).forEach(i => raw[i.dataset.k] = Math.max(0, +i.value || 0));
           const ex = DATA.operativo.find(x => x.fecha === ini && x.campo === campo && (!reg || x.id !== reg.id));
-          if (ex && !confirm('Ya existe una captura de ' + campo + ' para la semana ' + sem + '. ¿Reemplazarla con esta?')) return false;
+          if (ex) {
+            const f = t => new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }), er = opRaw(ex), semEx = er.sem != null && +er.sem !== sem ? ', que el guardia numeró como semana ' + er.sem : '';
+            const txt = 'Ya existe una captura de ' + campo + ' para la semana del ' + f(ini) + ' al ' + f(ini + 6 * 864e5) + ' (semana ' + sem + semEx + ').\n\n'
+              + 'La captura existente tiene: ' + (er.rondReal || 0) + ' rondines realizados, ' + accesosOp(ex) + ' accesos registrados y ' + (er.puertasAbiertas || 0) + ' puertas abiertas'
+              + (ex.origen ? ' (origen: ' + ex.origen + ')' : '') + '.\n\n¿Reemplazarla con esta?';
+            if (!confirm(txt)) return false;
+          }
           const base = reg || ex || {};
           const inoc = raw.bitTotales ? Math.round((raw.bitTotales - raw.bitMaltratadas) / raw.bitTotales * 100) : '';
           await dbPut('operativo', { ...base, id: base.id, fecha: ini, campo, punto: campo, rondinesProg: raw.rondProg, rondinesReal: raw.rondReal, accesosReg: accesosTot(raw), inocuidad: inoc, obs: $('#oO', d).value.trim(), raw, origen: 'manual', ...(ed || ex ? { editadoPor: SESION.nombre, editadoEn: Date.now() } : { por: SESION.nombre }) });
