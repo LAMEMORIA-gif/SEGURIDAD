@@ -540,6 +540,9 @@ function semanasOperativo(maxSem) {
 }
 // Numeración de semanas de la empresa (semana 1 = primer lunes del año; 9 al 15 de noviembre de 2026 = semana 45), la misma de las apps de guardia
 const semEmp = t => { const d = new Date(t); d.setHours(12, 0, 0, 0); const y = d.getFullYear(), d1 = new Date(y, 0, 1, 12).getDay(), off = d1 === 0 ? 1 : (d1 === 1 ? 0 : 8 - d1), pm = new Date(y, 0, 1 + off, 12); return Math.min(52, Math.max(1, Math.floor(Math.round((d - pm) / 864e5) / 7) + 1)); };
+// Lunes de la semana n (numeración de la empresa: semana 1 = primer lunes del año), a las 12:00 hora local. Inversa de semEmp.
+const lunesEmp = (anio, sem) => { const d1 = new Date(anio, 0, 1, 12).getDay(), off = d1 === 0 ? 1 : (d1 === 1 ? 0 : 8 - d1); return new Date(anio, 0, 1 + off + (sem - 1) * 7, 12).getTime(); };
+const semEmpAnio = t => ({ anio: new Date(t).getFullYear(), sem: semEmp(t) });
 const etqSem = t => 'Sem ' + semEmp(t) + ' (' + fmtFecha(t).slice(0, 5) + ')';
 function htmlSemanasOperativo(so) {
   if (!so.sems.length) return '<p class="nota">Aún no hay capturas de control operativo.</p>';
@@ -599,21 +602,21 @@ registrarVista({
     const abrirOp = reg => {
       const ed = !!reg, r = (reg && reg.raw) || {};
       if (reg && !reg.raw) { r.rondProg = reg.rondinesProg; r.rondReal = reg.rondinesReal; r.acasReal = reg.accesosReg; }
-      const ini0 = reg ? reg.fecha : lunesDe(Date.now() - 7 * 864e5), s0 = semISO(ini0);
+      const ini0 = reg ? reg.fecha : lunesDe(Date.now() - 7 * 864e5), s0 = semEmpAnio(ini0);
       const campos = camposOperativo(); if (reg && reg.campo && !campos.includes(reg.campo)) campos.push(reg.campo);
       const grupos = OP_GRUPOS.map(g => `<h4>${g[0]}</h4><div class="opgrid">${g[1].map(f => `<label>${f[1]} *<input type="number" min="0" step="1" data-k="${f[0]}" value="${r[f[0]] != null && r[f[0]] !== '' ? +r[f[0]] : 0}"></label>`).join('')}</div>`).join('');
       const d = dialogo(ed ? 'Editar captura semanal de campo' : 'Agregar captura semanal de campo', `<h4>Identificación de la semana</h4>
         <div class="opgrid"><label style="grid-column:span 2">Campo / ubicación *<select id="oC">${campos.map(c => `<option${reg && reg.campo === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-        <label>Año *<input type="number" id="oA" min="2020" max="2100" value="${r.anio || s0.anio}"></label><label>Semana (1-53) *<input type="number" id="oS" min="1" max="53" value="${r.sem || s0.sem}"></label>
+        <label>Año *<input type="number" id="oA" min="2020" max="2100" value="${r.anio || s0.anio}"></label><label>Semana de la empresa (1-53) *<input type="number" id="oS" min="1" max="53" value="${r.sem || s0.sem}"></label>
         <label>Fecha inicio<input type="date" id="oF" value="${isoDia(ini0)}"></label><label>Fecha fin<input type="date" id="oFF" value="${isoDia(ini0 + 6 * 864e5)}" disabled></label></div>
         <div class="barra-acc"><button class="btn sec" id="oAuto" type="button">Autollenar rondines y accesos con datos de la app</button></div>
         ${grupos}<label>Observaciones / acción recomendada<textarea id="oO" rows="2">${esc(reg && reg.obs || '')}</textarea></label>`,
         async d => {
           const anio = +$('#oA', d).value, sem = +$('#oS', d).value, campo = $('#oC', d).value;
           if (!campo || !anio || !sem || sem < 1 || sem > 53) { toast('Indique campo, año y semana (1-53)'); return false; }
-          const ini = LEGADO.lunesISO(anio, sem), raw = { ubicacion: campo, anio, sem };
+          const ini = lunesEmp(anio, sem), raw = { ubicacion: campo, anio, sem };
           $$('[data-k]', d).forEach(i => raw[i.dataset.k] = Math.max(0, +i.value || 0));
-          const ex = DATA.operativo.find(x => x.fecha === ini && x.campo === campo && (!reg || x.id !== reg.id));
+          const ex = DATA.operativo.find(x => Math.abs(x.fecha - ini) < 3.5 * 864e5 && normCampo(x.campo) === normCampo(campo) && (!reg || x.id !== reg.id)); // misma ventana que usa la cuadrícula de semanas
           if (ex) {
             const f = t => new Date(t).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }), er = opRaw(ex), semEx = er.sem != null && +er.sem !== sem ? ', que el guardia numeró como semana ' + er.sem : '';
             const txt = 'Ya existe una captura de ' + campo + ' para la semana del ' + f(ini) + ' al ' + f(ini + 6 * 864e5) + ' (semana ' + sem + semEx + ').\n\n'
@@ -628,11 +631,11 @@ registrarVista({
           toast('Captura guardada'); renderApp();
         }, 'Guardar captura');
       d.firstElementChild.classList.add('ancho');
-      const deSem = () => { const a = +$('#oA', d).value, w = +$('#oS', d).value; if (a && w) { const t = LEGADO.lunesISO(a, w); $('#oF', d).value = isoDia(t); $('#oFF', d).value = isoDia(t + 6 * 864e5); } };
-      const deFecha = () => { const v = $('#oF', d).value; if (!v) return; const t = lunesDe(fromISO(v)), q = semISO(t); $('#oA', d).value = q.anio; $('#oS', d).value = q.sem; $('#oFF', d).value = isoDia(t + 6 * 864e5); };
+      const deSem = () => { const a = +$('#oA', d).value, w = +$('#oS', d).value; if (a && w) { const t = lunesEmp(a, w); $('#oF', d).value = isoDia(t); $('#oFF', d).value = isoDia(t + 6 * 864e5); } };
+      const deFecha = () => { const v = $('#oF', d).value; if (!v) return; const t = lunesDe(fromISO(v)), q = semEmpAnio(t); $('#oA', d).value = q.anio; $('#oS', d).value = q.sem; $('#oFF', d).value = isoDia(t + 6 * 864e5); };
       $('#oA', d).oninput = deSem; $('#oS', d).oninput = deSem; $('#oF', d).onchange = deFecha;
       $('#oAuto', d).onclick = () => {
-        const ini = LEGADO.lunesISO(+$('#oA', d).value, +$('#oS', d).value), fin = ini + 7 * 864e5 - 1, c = $('#oC', d).value;
+        const ini = lunesEmp(+$('#oA', d).value, +$('#oS', d).value), fin = ini + 7 * 864e5 - 1, c = $('#oC', d).value;
         $('[data-k=rondReal]', d).value = DATA.rondines.filter(r => r.inicio >= diaIni(ini) && r.inicio <= fin && normCampo(r.area) === c).length;
         $('[data-k=acasReal]', d).value = DATA.accesos.filter(a => a.horaIngreso >= diaIni(ini) && a.horaIngreso <= fin && normCampo(a.campo) === c).length;
         toast('Rondines realizados y accesos llenados; capture el resto');
