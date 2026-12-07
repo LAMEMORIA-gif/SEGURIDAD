@@ -85,6 +85,8 @@ function cardInvitacionesQR() {
             <option value="Rezaga">Rezaga</option>
             <option value="Trámite de ficha">Trámite de ficha</option>
             <option value="Cajeros">Cajeros</option>
+            <option value="Recorrido Guardia Civil Estatal">Recorrido Guardia Civil Estatal</option>
+            <option value="Recorrido Policía Municipal">Recorrido Policía Municipal</option>
             <option value="Otro">Otro</option>
           </select>
         </div>
