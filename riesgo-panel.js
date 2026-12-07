@@ -215,7 +215,7 @@ function rpEval(o) {
   if (k.pct_cierre >= 85) ok.push('Se cierran ' + rp1(k.pct_cierre) + ' % de los casos.');
   if (k.rond_cumpl >= 85) ok.push('Los rondines se cumplen en ' + rp1(k.rond_cumpl) + ' % de lo programado.');
   if (m.cumplen > 0) ok.push(m.cumplen + ' de ' + m.total + ' metas cumplidas.');
-  ok.push('La policía municipal y la guardia civil estatal hicieron ' + RECORRIDOS_TOTAL + ' recorridos de febrero a noviembre, con más presencia de mayo a agosto; solo ' + rp1(k.apoyo_pct) + ' % de las incidencias requirió su intervención.');
+  ok.push('La policía municipal y la guardia civil estatal hicieron ' + RECORRIDOS_TOTAL + ' recorridos de febrero a diciembre, con más presencia de mayo a agosto; solo ' + rp1(k.apoyo_pct) + ' % de las incidencias requirió su intervención.');
   if (idx != null && idx < 70) ok.push('El índice general se mantiene por debajo del límite rojo (70 %).');
   if (!ok.length) ok.push('Por ahora no hay indicadores generales que destaquen como favorables.');
   if (tend === 'sube') bad.push('Las incidencias suben frente a las 4 semanas anteriores (' + su + ' contra ' + sp + ').');
