@@ -54,6 +54,7 @@
   const fotosOn = () => LS.g('fotos') !== '0';
   const okFotos = () => { try { return JSON.parse(LS.g('fotos_ok') || '{}'); } catch (e) { return {}; } };
   const alias = () => { try { return JSON.parse(LS.g('fotos_alias') || '{}'); } catch (e) { return {}; } };
+  const redF = () => { try { return JSON.parse(LS.g('fotos_red') || '{}'); } catch (e) { return {}; } };
   let bloqueoFotos = 0;
   async function sha(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   function comprimir(u) {
@@ -63,8 +64,8 @@
       im.onerror = () => res(null); im.src = u;
     });
   }
-  async function subirBlob(c, ruta, blob) {
-    const r = await fetch(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
+  async function subirBlob(c, ruta, blob, up) {
+    const r = await fetch(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg', ...(up ? { 'x-upsert': 'true' } : {}) }, body: blob });
     if (r.ok) return; const t = await r.text().catch(() => '');
     if (r.status === 409 || (r.status === 400 && /duplicate|exists/i.test(t))) return;
     if (r.status === 413 || /exceed|quota|too large|storage limit/i.test(t)) throw Object.assign(new Error('Se llenó el espacio de fotos del plan gratuito de Supabase'), { bloquea: true });
@@ -80,7 +81,7 @@
         if (memo.has(v)) return memo.get(v);
         const h = await sha(v), al = alias()[h], ruta = al || (h.slice(0, 2) + '/' + h + '.jpg');
         if (!al && !ok[h]) {
-          if (Object.values(ok).reduce((x, y) => x + y, 0) > 950 * 1048576) throw Object.assign(new Error('El espacio de fotos está casi lleno (≈950 de 1,000 MB)'), { bloquea: true }); const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); }
+          if (Object.values(ok).reduce((x, y) => x + y, 0) > 950 * 1048576) throw Object.assign(new Error('El espacio de fotos está casi lleno (≈950 de 1,000 MB)'), { bloquea: true }); const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); const rd = redF(); rd[h] = 1; LS.s('fotos_red', JSON.stringify(rd)); }
         const ref = 'nube:' + ruta; memo.set(v, ref); return ref;
       }
       if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await w(x)); return o; }
@@ -248,7 +249,7 @@
       <label>Contraseña</label><input id="nbPass" type="password" value="${esc(c.pass)}" autocomplete="new-password">
       <p><label><input type="checkbox" id="nbOn" ${c.on ? 'checked' : ''}> Sincronizar con la nube</label></p>
       <p><label><input type="checkbox" id="nbFotos" ${fotosOn() ? 'checked' : ''}> Subir y descargar las fotos (evidencias) — recomendado</label></p>
-      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button></div>
+      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button> <button class="btn sec" id="nbReducir">Reducir las fotos ya subidas</button></div>
       <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
       <p class="nota">Use «Subir todos los datos» una sola vez, en el equipo que tiene la información completa. Los demás equipos la reciben solos. Los usuarios, PIN y ajustes del ERP no se suben.</p>`);
@@ -258,6 +259,7 @@
     ST.pend = Object.keys(cola()).length; pintaEstado();
     g('#nbGuardar').onclick = async () => { LS.s('mail', g('#nbMail').value.trim()); LS.s('pass', g('#nbPass').value); LS.s('on', g('#nbOn').checked ? '1' : '0'); LS.s('fotos', g('#nbFotos').checked ? '1' : '0'); token = null; arrancar(); await sincronizar(true); };
     const info = () => { const ok = okFotos(), n = Object.keys(ok).length, mb = Object.values(ok).reduce((a, b) => a + b, 0) / 1048576; g('#nbFotosInfo').textContent = 'Fotos en la nube desde este equipo: ' + n + ' (≈ ' + mb.toFixed(0) + ' MB de 1,000 MB gratuitos). Por descargar a este equipo: ' + colaHid().length + '.'; }; info(); setInterval(() => { if (document.body.contains(g('#nbFotosInfo'))) info(); }, 5000);
+    g('#nbReducir').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se volverán a comprimir (1280 px) las fotos que ya están en la nube y se reemplazarán por la versión más ligera, para ahorrar espacio. Debe hacerse en el equipo que tiene las fotos originales. Puede tardar; use Wi-Fi. ¿Continuar?')) return; const b = g('#nbReducir'); b.disabled = true; try { const r = await reducirFotos((i, n) => { b.textContent = 'Reduciendo… ' + i + ' de ' + n; }); if (r) toast('Se redujeron ' + r.hechas + ' fotos; ahorro ≈ ' + r.ahorro.toFixed(0) + ' MB', 'ok'); } catch (e) { toast(e.message, 'mal'); } b.disabled = false; b.textContent = 'Reducir las fotos ya subidas'; };
     g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
     g('#nbAhora').onclick = () => sincronizar(true);
     g('#nbTodo').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube todos los datos de este equipo (sin fotos). ¿Continuar?')) return; const n = await subirTodo(); toast('Se enviaron ' + n + ' registros', 'ok'); };
@@ -268,7 +270,32 @@
     SYNC.forEach(st => (DATA[st] || []).forEach(o => { if (o && o.id && hayFoto(o)) { c[st + '|' + o.id] = 'p'; n++; } }));
     guardaCola(c); bloqueoFotos = 0; await sincronizar(true); return n;
   }
-  window.NUBE = { sincronizar, subirTodo, estado: ST, cfg };
+  // reduce (en la nube) las fotos que se subieron antes con mayor tamaño; reemplaza el mismo archivo
+  let reduciendo = false;
+  async function reducirFotos(prog) {
+    if (reduciendo) return null; reduciendo = true;
+    try {
+      const c = cfg(); if (!c.on) throw new Error('Primero encienda la nube');
+      await entrar(c);
+      const ok = okFotos(), rd = redF(), vistas = new Set(), lista = [];
+      const w = v => { if (esFoto(v)) { if (!vistas.has(v)) { vistas.add(v); lista.push(v); } } else if (Array.isArray(v)) v.forEach(w); else if (v && typeof v === 'object') Object.values(v).forEach(w); };
+      SYNC.forEach(st => (DATA[st] || []).forEach(w));
+      let hechas = 0, antes = 0, despues = 0, i = 0;
+      for (const v of lista) {
+        i++; if (prog) prog(i, lista.length);
+        const h = await sha(v); if (!ok[h] || rd[h]) continue;
+        const ruta = alias()[h] || (h.slice(0, 2) + '/' + h + '.jpg');
+        const b = await comprimir(v);
+        if (b && b.size < ok[h] * 0.9) {
+          try { await subirBlob(c, ruta, b, true); } catch (e) { if (/permiso/.test(e.message)) throw new Error('Falta el Paso 4 de Supabase (permiso para reemplazar fotos)'); throw e; }
+          antes += ok[h]; despues += b.size; ok[h] = b.size; hechas++;
+        }
+        rd[h] = 1; LS.s('fotos_ok', JSON.stringify(ok)); LS.s('fotos_red', JSON.stringify(rd));
+      }
+      return { hechas, ahorro: (antes - despues) / 1048576 };
+    } finally { reduciendo = false; }
+  }
+  window.NUBE = { reducirFotos, sincronizar, subirTodo, estado: ST, cfg };
   window.addEventListener('load', () => {
     const pie = document.querySelector('.pie-lat'); if (pie && !document.getElementById('nubeEst')) { const d = document.createElement('div'); d.id = 'nubeEst'; d.className = 'nota'; d.style.cssText = 'font-size:11px;opacity:.85'; pie.insertBefore(d, pie.firstChild); }
     const esp = setInterval(() => { if (listo()) { clearInterval(esp); arrancar(); } }, 1000);
