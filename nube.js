@@ -59,7 +59,7 @@
   function comprimir(u) {
     return new Promise(res => {
       const im = new Image();
-      im.onload = () => { const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', 0.78); };
+      im.onload = () => { const k = Math.min(1, 1280 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', 0.65); };
       im.onerror = () => res(null); im.src = u;
     });
   }
@@ -67,6 +67,7 @@
     const r = await fetch(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
     if (r.ok) return; const t = await r.text().catch(() => '');
     if (r.status === 409 || (r.status === 400 && /duplicate|exists/i.test(t))) return;
+    if (r.status === 413 || /exceed|quota|too large|storage limit/i.test(t)) throw Object.assign(new Error('Se llenó el espacio de fotos del plan gratuito de Supabase'), { bloquea: true });
     if (r.status === 404 || /bucket/i.test(t)) throw Object.assign(new Error('Falta crear el almacén de fotos en Supabase (Paso 3)'), { bloquea: true });
     if (r.status === 401 || r.status === 403) throw Object.assign(new Error('La cuenta de la nube no tiene permiso para subir fotos (revise el Paso 3)'), { bloquea: true });
     throw new Error('No se pudo subir una foto (' + r.status + ')');
@@ -78,7 +79,8 @@
       if (esFoto(v)) {
         if (memo.has(v)) return memo.get(v);
         const h = await sha(v), al = alias()[h], ruta = al || (h.slice(0, 2) + '/' + h + '.jpg');
-        if (!al && !ok[h]) { const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); }
+        if (!al && !ok[h]) {
+          if (Object.values(ok).reduce((x, y) => x + y, 0) > 950 * 1048576) throw Object.assign(new Error('El espacio de fotos está casi lleno (≈950 de 1,000 MB)'), { bloquea: true }); const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); }
         const ref = 'nube:' + ruta; memo.set(v, ref); return ref;
       }
       if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await w(x)); return o; }
