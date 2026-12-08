@@ -103,6 +103,26 @@
     });
   }
 
+  // ---------- buzón: envíos de las apps de los guardias ----------
+  const saltados = () => { try { return JSON.parse(LS.g('buzon_saltados') || '[]'); } catch (e) { return []; } };
+  async function recibirBuzon(c) {
+    let total = 0; const omit = new Set(saltados());
+    for (let vuelta = 0; vuelta < 10; vuelta++) {
+      const r = await fetch(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=10', { headers: hdr(c) });
+      if (!r.ok) { if (r.status === 404 || r.status === 403) return total; throw new Error('Error al revisar el buzón (' + r.status + ')'); }
+      const filas = (await r.json()).filter(f => !omit.has(f.id)); if (!filas.length) break;
+      for (const f of filas) {
+        let cuenta = null;
+        try { cuenta = await importarArchivos([new File([JSON.stringify(f.payload)], f.app + '_nube_' + f.id + '.json', { type: 'application/json' })]); } catch (e) { cuenta = null; }
+        if (!cuenta || (cuenta.error && !(cuenta.rondines + cuenta.accesos + cuenta.incidencias + cuenta.operativo + cuenta.opAct + cuenta.accesosAct + (cuenta.duplicados || 0)))) { omit.add(f.id); LS.s('buzon_saltados', JSON.stringify([...omit])); continue; }
+        const d = await fetch(c.url + '/rest/v1/buzon?id=eq.' + f.id, { method: 'DELETE', headers: hdr(c) });
+        if (!d.ok) throw new Error('No se pudo retirar un envío del buzón (' + d.status + ')');
+        total++;
+      }
+    }
+    return total;
+  }
+
   // ---------- ciclo ----------
   function pintaEstado() {
     const el = document.getElementById('nubeEst'); const t = ST.msg + (ST.pend ? ' · ' + ST.pend + ' por subir' : '');
@@ -116,10 +136,10 @@
     if (ST.ocupado) return; if (!navigator.onLine) { ST.msg = 'Sin señal: se guarda en este equipo'; ST.cls = ''; pintaEstado(); return; }
     ST.ocupado = true; ST.msg = 'Sincronizando…'; pintaEstado();
     try {
-      await entrar(c); const s = await subir(c), b = await bajar(c);
-      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok';
-      if (b) { ST.nuevos += b; refrescar(b); }
-      if (manual) toast('Nube al día' + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
+      await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c);
+      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
+      if (g) { toast('Recibidos ' + g + ' envíos de los guardias', 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
+      if (manual) toast('Nube al día' + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
     } catch (e) { ST.msg = (e && e.message) || 'Error de sincronización'; ST.cls = 'mal'; token = null; if (manual) toast(ST.msg, 'mal'); }
     ST.ocupado = false; pintaEstado();
   }
