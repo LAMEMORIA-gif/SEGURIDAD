@@ -30,7 +30,7 @@
   const ligero = o => JSON.parse(JSON.stringify(o, (k, v) => typeof v === 'string' && v.startsWith('data:') && v.length > 200 ? 'data:omitido' : v));
   // al bajar un registro, conserva las fotos que ya están en este equipo
   const conFotos = (r, l) => {
-    if (r === 'data:omitido') return (typeof l === 'string' && l.startsWith('data:')) ? l : r;
+    if (r === 'data:omitido' || (typeof r === 'string' && r.startsWith('nube:'))) return (typeof l === 'string' && l.startsWith('data:')) ? l : r;
     if (Array.isArray(r)) return r.map((x, i) => conFotos(x, Array.isArray(l) ? l[i] : undefined));
     if (r && typeof r === 'object') { const o = {}; for (const k of Object.keys(r)) o[k] = conFotos(r[k], l && typeof l === 'object' ? l[k] : undefined); return o; }
     return r;
@@ -46,16 +46,89 @@
     token = j.access_token; tokenExp = Date.now() + (j.expires_in || 3600) * 1000;
   }
 
+  // ---------- fotos (almacén privado «evidencias») ----------
+  // Al subir, cada foto se reduce de tamaño y se guarda como archivo; en el registro queda solo la referencia «nube:ruta».
+  // Al bajar, la foto se descarga en segundo plano y se guarda en el equipo; el original sigue en el equipo donde se tomó.
+  const esFoto = v => typeof v === 'string' && v.startsWith('data:image') && v.length > 200;
+  const hayFoto = o => { let f = false; JSON.stringify(o, (k, v) => { if (!f && esFoto(v)) f = true; return v; }); return f; };
+  const fotosOn = () => LS.g('fotos') !== '0';
+  const okFotos = () => { try { return JSON.parse(LS.g('fotos_ok') || '{}'); } catch (e) { return {}; } };
+  const alias = () => { try { return JSON.parse(LS.g('fotos_alias') || '{}'); } catch (e) { return {}; } };
+  let bloqueoFotos = 0;
+  async function sha(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  function comprimir(u) {
+    return new Promise(res => {
+      const im = new Image();
+      im.onload = () => { const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); c.toBlob(b => res(b), 'image/jpeg', 0.78); };
+      im.onerror = () => res(null); im.src = u;
+    });
+  }
+  async function subirBlob(c, ruta, blob) {
+    const r = await fetch(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg' }, body: blob });
+    if (r.ok) return; const t = await r.text().catch(() => '');
+    if (r.status === 409 || (r.status === 400 && /duplicate|exists/i.test(t))) return;
+    if (r.status === 404 || /bucket/i.test(t)) throw Object.assign(new Error('Falta crear el almacén de fotos en Supabase (Paso 3)'), { bloquea: true });
+    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('La cuenta de la nube no tiene permiso para subir fotos (revise el Paso 3)'), { bloquea: true });
+    throw new Error('No se pudo subir una foto (' + r.status + ')');
+  }
+  // devuelve una copia del registro con las fotos cambiadas por referencias «nube:»
+  async function conRefs(obj, c) {
+    const ok = okFotos(), memo = new Map();
+    async function w(v) {
+      if (esFoto(v)) {
+        if (memo.has(v)) return memo.get(v);
+        const h = await sha(v), al = alias()[h], ruta = al || (h.slice(0, 2) + '/' + h + '.jpg');
+        if (!al && !ok[h]) { const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); }
+        const ref = 'nube:' + ruta; memo.set(v, ref); return ref;
+      }
+      if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await w(x)); return o; }
+      if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = await w(v[k]); return o; }
+      return v;
+    }
+    return w(obj);
+  }
+  async function descargarFoto(c, ruta) {
+    const r = await fetch(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token } });
+    if (!r.ok) throw Object.assign(new Error('foto ' + r.status), { st: r.status });
+    const b = await r.blob(); return await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+  }
+  const refsDe = o => { const s = new Set(); JSON.stringify(o, (k, v) => { if (typeof v === 'string' && v.startsWith('nube:')) s.add(v); return v; }); return [...s]; };
+  const cambiaRefs = (v, m) => { if (typeof v === 'string' && v.startsWith('nube:')) return m.has(v) ? m.get(v) : v; if (Array.isArray(v)) return v.map(x => cambiaRefs(x, m)); if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = cambiaRefs(v[k], m); return o; } return v; };
+  const colaHid = () => { try { return JSON.parse(LS.g('hid') || '[]'); } catch (e) { return []; } };
+  async function hidratar(c) {
+    const q = colaHid(); if (!q.length || !fotosOn()) return 0;
+    const t0 = Date.now(), resto = []; let hechos = 0;
+    for (const k of q) {
+      if (Date.now() - t0 > 20000) { resto.push(k); continue; }
+      const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), loc = DATA[s] && DATA[s].find(x => x.id === id); if (!loc) continue;
+      const m = new Map(); let falta = false;
+      for (const ref of refsDe(loc)) { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const a = alias(); a[await sha(du)] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) falta = true; } }
+      if (m.size) {
+        const cur = DATA[s].find(x => x.id === id) || loc, nuevo = cambiaRefs(cur, m);
+        await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+        const i = DATA[s].findIndex(x => x.id === id); if (i >= 0) DATA[s][i] = nuevo; hechos++;
+      }
+      if (falta) resto.push(k);
+    }
+    LS.s('hid', JSON.stringify(resto)); return hechos;
+  }
+
   // ---------- subir ----------
   async function subir(c) {
     let col = cola(); const keys = Object.keys(col); if (!keys.length) return 0;
     let n = 0;
     for (let i = 0; i < keys.length; i += 100) {
       const lote = keys.slice(i, i + 100), rows = [];
-      lote.forEach(k => {
+      for (const k of lote) {
         const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), obj = col[k] === 'p' ? DATA[s].find(x => x.id === id) : null;
-        rows.push(obj ? { store: s, id, data: ligero(obj), borrado: false } : { store: s, id, data: null, borrado: true });
-      });
+        if (!obj) { rows.push({ store: s, id, data: null, borrado: true }); continue; }
+        let d = obj;
+        if (fotosOn() && hayFoto(obj)) {
+          if (Date.now() < bloqueoFotos) { ST.fotosPend = (ST.fotosPend || 0) + 1; }
+          else { try { ST.msg = 'Subiendo fotos…'; pintaEstado(); d = await conRefs(obj, c); ST.fotosErr = ''; } catch (e) { if (e && e.bloquea) { bloqueoFotos = Date.now() + 600000; ST.fotosErr = e.message; } else throw e; } }
+        }
+        rows.push({ store: s, id, data: ligero(d), borrado: false });
+      }
       const r = await fetch(c.url + '/rest/v1/registros?on_conflict=store,id', { method: 'POST', headers: hdr(c, { Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) });
       if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status === 404 ? 'Falta crear la tabla en Supabase (Paso 1)' : (r.status === 401 || r.status === 403 ? 'La cuenta de la nube no tiene permiso (revise el Paso 1)' : 'Error al subir (' + r.status + ') ' + t.slice(0, 120))); }
       const actual = cola(); lote.forEach(k => { if (actual[k] === col[k]) delete actual[k]; }); guardaCola(actual); n += lote.length;
@@ -90,7 +163,7 @@
         if (!x.data) return;
         const nuevo = conFotos(x.data, loc);
         if (loc && JSON.stringify(ligero(loc)) === JSON.stringify(ligero(nuevo))) return;
-        nuevo.id = x.id; poner.push(nuevo);
+        nuevo.id = x.id; poner.push(nuevo); if (refsDe(nuevo).length) { const q = colaHid(), kk = s + '|' + x.id; if (!q.includes(kk)) { q.push(kk); LS.s('hid', JSON.stringify(q)); } }
       });
       if (!poner.length && !quitar.length) return res(0);
       const tx = _db.transaction(s, 'readwrite'), os = tx.objectStore(s);
@@ -136,8 +209,9 @@
     if (ST.ocupado) return; if (!navigator.onLine) { ST.msg = 'Sin señal: se guarda en este equipo'; ST.cls = ''; pintaEstado(); return; }
     ST.ocupado = true; ST.msg = 'Sincronizando…'; pintaEstado();
     try {
-      await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c);
-      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
+      await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c), fh = await hidratar(c);
+      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) ST.msg += ' · descargando fotos (' + colaHid().length + ')'; { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
+      if (fh && !g && !b) refrescar(fh);
       if (g) { toast('Recibidos ' + g + ' envíos de los guardias', 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
       if (manual) toast('Nube al día' + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
     } catch (e) { ST.msg = (e && e.message) || 'Error de sincronización'; ST.cls = 'mal'; token = null; if (manual) toast(ST.msg, 'mal'); }
@@ -171,18 +245,27 @@
       <label>Correo de la cuenta de la nube</label><input id="nbMail" type="email" value="${esc(c.mail)}" autocomplete="off">
       <label>Contraseña</label><input id="nbPass" type="password" value="${esc(c.pass)}" autocomplete="new-password">
       <p><label><input type="checkbox" id="nbOn" ${c.on ? 'checked' : ''}> Sincronizar con la nube</label></p>
-      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button></div>
+      <p><label><input type="checkbox" id="nbFotos" ${fotosOn() ? 'checked' : ''}> Subir y descargar las fotos (evidencias) — recomendado</label></p>
+      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button></div>
+      <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
       <p class="nota">Use «Subir todos los datos» una sola vez, en el equipo que tiene la información completa. Los demás equipos la reciben solos. Los usuarios, PIN y ajustes del ERP no se suben.</p>`);
   };
   window.nubeBind = function (el) {
     const g = id => el.querySelector(id); if (!g('#nbGuardar')) return;
     ST.pend = Object.keys(cola()).length; pintaEstado();
-    g('#nbGuardar').onclick = async () => { LS.s('mail', g('#nbMail').value.trim()); LS.s('pass', g('#nbPass').value); LS.s('on', g('#nbOn').checked ? '1' : '0'); token = null; arrancar(); await sincronizar(true); };
+    g('#nbGuardar').onclick = async () => { LS.s('mail', g('#nbMail').value.trim()); LS.s('pass', g('#nbPass').value); LS.s('on', g('#nbOn').checked ? '1' : '0'); LS.s('fotos', g('#nbFotos').checked ? '1' : '0'); token = null; arrancar(); await sincronizar(true); };
+    const info = () => { const ok = okFotos(), n = Object.keys(ok).length, mb = Object.values(ok).reduce((a, b) => a + b, 0) / 1048576; g('#nbFotosInfo').textContent = 'Fotos en la nube desde este equipo: ' + n + ' (≈ ' + mb.toFixed(0) + ' MB de 1,000 MB gratuitos). Por descargar a este equipo: ' + colaHid().length + '.'; }; info(); setInterval(() => { if (document.body.contains(g('#nbFotosInfo'))) info(); }, 5000);
+    g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
     g('#nbAhora').onclick = () => sincronizar(true);
     g('#nbTodo').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube todos los datos de este equipo (sin fotos). ¿Continuar?')) return; const n = await subirTodo(); toast('Se enviaron ' + n + ' registros', 'ok'); };
   };
 
+  async function subirFotosTodas() {
+    const c = cola(); let n = 0;
+    SYNC.forEach(st => (DATA[st] || []).forEach(o => { if (o && o.id && hayFoto(o)) { c[st + '|' + o.id] = 'p'; n++; } }));
+    guardaCola(c); bloqueoFotos = 0; await sincronizar(true); return n;
+  }
   window.NUBE = { sincronizar, subirTodo, estado: ST, cfg };
   window.addEventListener('load', () => {
     const pie = document.querySelector('.pie-lat'); if (pie && !document.getElementById('nubeEst')) { const d = document.createElement('div'); d.id = 'nubeEst'; d.className = 'nota'; d.style.cssText = 'font-size:11px;opacity:.85'; pie.insertBefore(d, pie.firstChild); }
