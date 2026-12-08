@@ -660,7 +660,9 @@ registrarVista({
       card('Respaldo', `<p>Descargue un respaldo completo con regularidad (USB, correo o nube): los datos viven solo en el navegador de este equipo.</p><button class="btn" id="resp">Descargar respaldo completo (JSON)</button> <button class="btn sec" id="respL">Descargar respaldo ligero, sin fotos (JSON)</button><p class="nota">El respaldo ligero conserva todos los datos y quita el contenido de las fotos; pesa mucho menos y sirve para análisis o para compartirlo. No sustituye al respaldo completo: no recupera las fotos.</p>
       ${esAdmin() ? '<hr><p>Restaurar un respaldo completo (reemplaza todo lo actual):</p><button class="btn sec" id="rest">Restaurar respaldo…</button><input type="file" id="fRest" accept=".json" hidden>' : ''}`) + '</div>';
     h += card('Exportar a Excel (CSV)', '<div class="barra-acc"><button class="btn sec" data-csv="rondines">Rondines</button><button class="btn sec" data-csv="accesos">Accesos</button><button class="btn sec" data-csv="incidencias">Incidencias</button><button class="btn sec" data-csv="rh">RH</button></div>');
+    if (esAdmin() && typeof nubeCardHTML === 'function') h += nubeCardHTML();
     el.innerHTML = h;
+    if (typeof nubeBind === 'function') nubeBind(el);
     const procesa = async files => {
       if (!puedeEditar()) { toast('Su perfil es de solo lectura', 'mal'); return; }
       const c = await importarArchivos(files); await cfgSet('ultimaImport', Date.now());
