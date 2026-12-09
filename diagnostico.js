@@ -100,23 +100,29 @@ function dgDelta(ahora, antes, menorMejor) {
   return pill((d > 0 ? '▲ +' : '▼ ') + d, (d < 0) === menorMejor ? 'ok' : 'mal');
 }
 
-// Qué cambió: contra el corte anterior distinto guardado en el historial
-const dgFirma = s => [s.inc, s.abiertas, s.indice, s.rond, s.nop].join('|');
-function dgCambios(snap) {
-  const hist = conHist(); let prev = null;
-  for (let i = hist.length - 1; i >= 0; i--) if (dgFirma(hist[i]) !== dgFirma(snap)) { prev = hist[i]; break; }
-  const filas = [['Incidencias registradas', 'inc', true], ['Índice de riesgo (%)', 'indice', true], ['Casos cerrados (%)', 'cierre', false], ['Casos abiertos', 'abiertas', true], ['Casos con malla (%)', 'malla', true], ['Casos con alcohol (%)', 'alc', true], ['Rondines realizados vs. programados (%)', 'rond', false], ['Alertas críticas', 'criticas', true], ['Metas cumplidas', 'cumplen', false]];
-  return { prev, filas, hist };
+// Qué cambió: compara contra la situación de hace 7 días, calculada con las fechas de los propios registros.
+// No depende de lo que haya guardado cada equipo, así que sale igual en el celular y en la laptop.
+function dgCambios(o) {
+  const k = o.kpi; if (!k.inc_hasta || !o.inc.length) return null;
+  const corte = rpIso(rpU(k.inc_hasta) - 7 * 864e5), corteOp = k.op_hasta ? rpIso(rpU(k.op_hasta) - 13 * 864e5) : null;
+  const m = a => { const n = a.length, p = rpS(a, r => r.peso); return { n, indice: rpIdx(p, n), malla: rpPct(rpS(a, r => r.m), n), alc: rpPct(rpS(a, r => r.a), n), ps: rpPct(a.filter(r => r.depto === 'Previsión Social').length, n), graves: a.filter(r => r.peso >= 4).length }; };
+  const rond = a => { const p = rpS(a, r => r.rondProg), q = rpS(a, r => r.rondReal); return p ? rpPct(q, p) : null; };
+  const A = m(o.inc.filter(r => r.fecha <= corte)), H = m(o.inc);
+  const filas = [['Incidencias registradas', A.n, H.n, true], ['Índice de riesgo (%)', A.indice, H.indice, true], ['Previsión Social (% de las incidencias)', A.ps, H.ps, true], ['Casos con malla perimetral (%)', A.malla, H.malla, true], ['Casos con alcohol (%)', A.alc, H.alc, true], ['Incidencias graves (peso 4-5)', A.graves, H.graves, true]];
+  if (corteOp) filas.push(['Rondines realizados vs. programados, acumulado (%)', rond(o.op.filter(r => r.inicio <= corteOp)), rond(o.op), false]);
+  return { corte, filas, nuevas: o.inc.filter(r => r.fecha > corte).sort((a, b) => a.fecha < b.fecha ? 1 : -1) };
 }
 
-function dgHTML(o, c, g, cam, manual) {
+function dgHTML(o, c, g, cam) {
   const k = o.kpi, ahora = new Date();
   let h = `<div class="informe-t"><h2>Diagnóstico de seguridad y protección · Rancho Agrícola La Memoria</h2><p>Incidencias del ${esc(rpDl(k.inc_desde))} al ${esc(rpDl(k.inc_hasta))} · control operativo del ${esc(rpDl(k.op_desde))} al ${esc(rpDl(k.op_hasta))} · Generado el ${esc(conFmt(ahora.getTime()))} con los datos que hay en el ERP.</p></div>`;
   h += `<p class="take"><b>${esc(o.eval.nivel)}.</b> ${esc(o.eval.s)}</p>`;
   h += '<div class="kpis">' + kpi(rpFn(k.incidencias), 'Incidencias registradas') + kpi(rpPc(k.indice), 'Índice de riesgo', k.indice == null ? '' : k.indice >= 70 ? 'mal' : k.indice >= 35 ? 'warn' : 'ok') + kpi(rpPc(k.pct_cierre), 'Casos cerrados', '', k.abiertas + ' abiertos') + kpi(rpPc(k.rond_cumpl), 'Rondines realizados vs. programados') + '</div>';
-  if (cam.prev) {
-    h += card('Qué cambió desde el corte anterior (' + esc(conFmt(cam.prev.t)) + ')', tabla([{ t: 'Indicador', f: r => r[0] }, { t: 'Antes', h: 1, f: r => conN(cam.prev[r[1]]) }, { t: 'Ahora', h: 1, f: r => conN(c.snap[r[1]]) }, { t: 'Cambio', h: 1, f: r => dgDelta(c.snap[r[1]], cam.prev[r[1]], r[2]) }], cam.filas.filter(r => cam.prev[r[1]] != null && c.snap[r[1]] != null)));
-  } else h += card('Qué cambió desde el corte anterior', '<p class="nota">Este es el primer corte guardado. Cuando importe o sincronice datos nuevos y vuelva a abrir esta pantalla, aquí aparecerá la comparación contra este corte.</p>');
+  if (cam) {
+    h += card('Qué cambió en los últimos 7 días (del ' + esc(rpDl(cam.corte)) + ' al ' + esc(rpDl(o.kpi.inc_hasta)) + ')', tabla([{ t: 'Indicador', f: r => r[0] }, { t: 'Hace 7 días', h: 1, f: r => conN(r[1]) }, { t: 'Ahora', h: 1, f: r => conN(r[2]) }, { t: 'Cambio', h: 1, f: r => dgDelta(r[2], r[1], r[3]) }], cam.filas.filter(r => r[1] != null && r[2] != null)) +
+      `<p class="nota">Se calcula con las fechas de los registros, por eso es igual en todos los equipos. Solo cuenta lo registrado hasta cada fecha; los estatus (abiertos y cerrados) son los de hoy.</p>` +
+      (cam.nuevas.length ? `<h4>Incidencias nuevas en esos 7 días (${cam.nuevas.length})</h4>` + tabla([{ t: 'Fecha', f: r => rpDl(r.fecha) }, { t: 'Campo', f: r => r.campo }, { t: 'Categoría', f: r => r.catn }, { t: 'Estatus', f: r => r.estatus }], cam.nuevas.slice(0, 15)) : '<p class="nota">No hay incidencias nuevas en esos 7 días.</p>'));
+  }
   h += card('1. Dónde está el riesgo', '<ul>' + g.riesgo.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
   h += card('2. Lo que funciona', '<ul>' + g.ok.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
   h += card('3. Lo que no está funcionando', '<ul>' + g.mal.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>');
@@ -133,11 +139,9 @@ registrarVista({
     let o, c, g, cam;
     try {
       o = dgCompute(); if (typeof accAjustaEval === 'function') accAjustaEval(o);
-      c = conBuild(o); g = dgBuild(o, c); cam = dgCambios(c.snap);
-      // guarda el corte si los datos cambiaron (así la próxima vez sabe qué cambió)
-      const hist = cam.hist; if (!hist.length || dgFirma(hist[hist.length - 1]) !== dgFirma(c.snap)) cfgSet(CON_KEY, hist.concat([c.snap]).slice(-30));
+      c = conBuild(o); g = dgBuild(o, c); cam = dgCambios(o);
     } catch (e) { el.innerHTML = card('Diagnóstico', '<p class="nota">No se pudo calcular el diagnóstico: ' + esc(e.message) + '</p>'); return; }
-    el.innerHTML = `<div class="barra-acc"><button class="btn" id="dgPrint">Imprimir / guardar PDF</button><button class="btn sec" id="dgHtml">Descargar para imprimir</button><button class="btn sec" id="dgAct">🔄 Actualizar</button></div><p class="nota">Se calcula solo con los datos que tiene el ERP ahora (todo el periodo, sin importar el filtro). Después de importar o sincronizar datos nuevos, abra esta pantalla otra vez o toque Actualizar.</p><div id="dgInf">${dgHTML(o, c, g, cam)}</div>`;
+    el.innerHTML = `<div class="barra-acc"><button class="btn" id="dgPrint">Imprimir / guardar PDF</button><button class="btn sec" id="dgHtml">Descargar para imprimir</button><button class="btn sec" id="dgAct">🔄 Actualizar</button></div><p class="nota">Se calcula solo con los datos que tiene el ERP ahora (todo el periodo, sin importar el filtro). Después de importar o sincronizar datos nuevos, abra esta pantalla otra vez o toque Actualizar. Los datos y el diagnóstico son los mismos en todos los equipos que estén sincronizados.</p><div id="dgInf">${dgHTML(o, c, g, cam)}</div>`;
     const doc = async () => { let css = ''; try { css = await (await fetch('app.css')).text(); } catch (e) { } return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Diagnóstico de seguridad</title><style>${css}body{display:block;background:#fff;color:#111}</style></head><body class="informe-solo"><div style="max-width:1000px;margin:0 auto;padding:20px">${$('#dgInf', el).innerHTML}</div></body></html>`; };
     $('#dgAct', el).onclick = () => { const v = VIEWS.find(x => x.id === 'diagnostico'); v.render(el); toast('Diagnóstico actualizado', 'ok'); };
     $('#dgHtml', el).onclick = async () => descargar('Diagnostico_' + isoDia(Date.now()) + '.html', await doc(), 'text/html');
