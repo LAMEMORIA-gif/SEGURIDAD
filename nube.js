@@ -35,12 +35,14 @@
     if (r && typeof r === 'object') { const o = {}; for (const k of Object.keys(r)) o[k] = conFotos(r[k], l && typeof l === 'object' ? l[k] : undefined); return o; }
     return r;
   };
+  // fetch con límite de tiempo: si una conexión se cuelga, se corta y se reintenta (antes dejaba la sincronización pausada)
+  const ft = (u, o) => { const ac = new AbortController(), t = setTimeout(() => ac.abort(), 60000); return fetch(u, { ...(o || {}), signal: ac.signal }).finally(() => clearTimeout(t)); };
   const hdr = (c, extra) => Object.assign({ apikey: c.key, Authorization: 'Bearer ' + (token || c.key), 'Content-Type': 'application/json' }, extra || {});
 
   async function entrar(c) {
     if (token && Date.now() < tokenExp - 60000) return;
     if (!c.mail || !c.pass) throw new Error('Falta el correo y la contraseña de la cuenta de la nube');
-    const r = await fetch(c.url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: c.mail, password: c.pass }) });
+    const r = await ft(c.url + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: c.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: c.mail, password: c.pass }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) throw new Error(r.status === 400 ? 'Correo o contraseña de la nube incorrectos' : (j.msg || j.error_description || 'No se pudo iniciar sesión en la nube'));
     token = j.access_token; tokenExp = Date.now() + (j.expires_in || 3600) * 1000;
@@ -65,7 +67,7 @@
     });
   }
   async function subirBlob(c, ruta, blob, up) {
-    const r = await fetch(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg', ...(up ? { 'x-upsert': 'true' } : {}) }, body: blob });
+    const r = await ft(c.url + '/storage/v1/object/evidencias/' + ruta, { method: 'POST', headers: { apikey: c.key, Authorization: 'Bearer ' + token, 'Content-Type': blob.type || 'image/jpeg', ...(up ? { 'x-upsert': 'true' } : {}) }, body: blob });
     if (r.ok) return; const t = await r.text().catch(() => '');
     if (r.status === 409 || (r.status === 400 && /duplicate|exists/i.test(t))) return;
     if (r.status === 413 || /exceed|quota|too large|storage limit/i.test(t)) throw Object.assign(new Error('Se llenó el espacio de fotos del plan gratuito de Supabase'), { bloquea: true });
@@ -81,7 +83,7 @@
         if (memo.has(v)) return memo.get(v);
         const h = await sha(v), al = alias()[h], ruta = al || (h.slice(0, 2) + '/' + h + '.jpg');
         if (!al && !ok[h]) {
-          if (Object.values(ok).reduce((x, y) => x + y, 0) > 950 * 1048576) throw Object.assign(new Error('El espacio de fotos está casi lleno (≈950 de 1,000 MB)'), { bloquea: true }); const b = (await comprimir(v)) || await (await fetch(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); const rd = redF(); rd[h] = 1; LS.s('fotos_red', JSON.stringify(rd)); }
+          if (Object.values(ok).reduce((x, y) => x + y, 0) > 950 * 1048576) throw Object.assign(new Error('El espacio de fotos está casi lleno (≈950 de 1,000 MB)'), { bloquea: true }); const b = (await comprimir(v)) || await (await ft(v)).blob(); await subirBlob(c, ruta, b); ok[h] = b.size; LS.s('fotos_ok', JSON.stringify(ok)); const rd = redF(); rd[h] = 1; LS.s('fotos_red', JSON.stringify(rd)); }
         const ref = 'nube:' + ruta; memo.set(v, ref); return ref;
       }
       if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await w(x)); return o; }
@@ -91,7 +93,7 @@
     return w(obj);
   }
   async function descargarFoto(c, ruta) {
-    const r = await fetch(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token } });
+    const r = await ft(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token } });
     if (!r.ok) throw Object.assign(new Error('foto ' + r.status), { st: r.status });
     const b = await r.blob(); return await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
   }
@@ -134,7 +136,7 @@
         }
         rows.push({ store: s, id, data: ligero(d), borrado: false });
       }
-      const r = await fetch(c.url + '/rest/v1/registros?on_conflict=store,id', { method: 'POST', headers: hdr(c, { Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) });
+      const r = await ft(c.url + '/rest/v1/registros?on_conflict=store,id', { method: 'POST', headers: hdr(c, { Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) });
       if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error(r.status === 404 ? 'Falta crear la tabla en Supabase (Paso 1)' : (r.status === 401 || r.status === 403 ? 'La cuenta de la nube no tiene permiso (revise el Paso 1)' : 'Error al subir (' + r.status + ') ' + t.slice(0, 120))); }
       const actual = cola(); lote.forEach(k => { if (actual[k] === col[k]) delete actual[k]; }); guardaCola(actual); n += lote.length;
     }
@@ -148,7 +150,7 @@
     for (; ;) {
       let q = c.url + '/rest/v1/registros?select=store,id,data,borrado,actualizado&order=actualizado.asc,store.asc,id.asc&limit=500';
       if (cur) { const t = cur.t, S = cur.s, I = cur.i; q += '&or=' + encodeURIComponent('(actualizado.gt."' + t + '",and(actualizado.eq."' + t + '",store.gt."' + S + '"),and(actualizado.eq."' + t + '",store.eq."' + S + '",id.gt."' + I + '"))'); }
-      const r = await fetch(q, { headers: hdr(c) });
+      const r = await ft(q, { headers: hdr(c) });
       if (!r.ok) throw new Error(r.status === 404 ? 'Falta crear la tabla en Supabase (Paso 1)' : 'Error al bajar (' + r.status + ')');
       const rows = await r.json(); if (!rows.length) break;
       const pend = cola(), porStore = {};
@@ -186,14 +188,14 @@
   async function recibirBuzon(c) {
     let total = 0; const omit = new Set(saltados());
     for (let vuelta = 0; vuelta < 10; vuelta++) {
-      const r = await fetch(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=10', { headers: hdr(c) });
+      const r = await ft(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=10', { headers: hdr(c) });
       if (!r.ok) { if (r.status === 404 || r.status === 403) return total; throw new Error('Error al revisar el buzón (' + r.status + ')'); }
       const filas = (await r.json()).filter(f => !omit.has(f.id)); if (!filas.length) break;
       for (const f of filas) {
         let cuenta = null;
         try { cuenta = await importarArchivos([new File([JSON.stringify(f.payload)], f.app + '_nube_' + f.id + '.json', { type: 'application/json' })]); } catch (e) { cuenta = null; }
         if (!cuenta || (cuenta.error && !(cuenta.rondines + cuenta.accesos + cuenta.incidencias + cuenta.operativo + cuenta.opAct + cuenta.accesosAct + (cuenta.duplicados || 0)))) { omit.add(f.id); LS.s('buzon_saltados', JSON.stringify([...omit])); continue; }
-        const d = await fetch(c.url + '/rest/v1/buzon?id=eq.' + f.id, { method: 'DELETE', headers: hdr(c) });
+        const d = await ft(c.url + '/rest/v1/buzon?id=eq.' + f.id, { method: 'DELETE', headers: hdr(c) });
         if (!d.ok) throw new Error('No se pudo retirar un envío del buzón (' + d.status + ')');
         total++;
       }
@@ -211,8 +213,8 @@
   async function sincronizar(manual) {
     if (!listo()) return;
     const c = cfg(); if (!c.on) { ST.msg = 'Nube apagada'; ST.cls = ''; pintaEstado(); return; }
-    if (ST.ocupado) return; if (!navigator.onLine) { ST.msg = 'Sin señal: se guarda en este equipo'; ST.cls = ''; pintaEstado(); return; }
-    ST.ocupado = true; ST.msg = 'Sincronizando…'; pintaEstado();
+    if (ST.ocupado) { if (Date.now() - (ST.ini || 0) > 180000) ST.ocupado = false; else return; } if (!navigator.onLine) { ST.msg = 'Sin señal: se guarda en este equipo'; ST.cls = ''; pintaEstado(); return; }
+    ST.ocupado = true; ST.ini = Date.now(); ST.msg = 'Sincronizando…'; pintaEstado();
     try {
       await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c), fh = await hidratar(c);
       ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) ST.msg += ' · descargando fotos (' + colaHid().length + ')'; { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
