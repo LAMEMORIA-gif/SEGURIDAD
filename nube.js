@@ -109,10 +109,10 @@
     async function uno(k) {
       const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), loc = DATA[s] && DATA[s].find(x => x.id === id); if (!loc) return;
       const m = new Map(); let falta = false;
-      await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) { falta = true; ST.hidErr = (e && e.name === 'AbortError') ? 'tiempo agotado al bajar una foto (internet lento)' : ((e && e.message) || 'error'); } } }));
+      await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) { falta = true; ST.hidErr = (e && e.name === 'AbortError') ? 'tiempo agotado al bajar una foto (internet lento)' : ((e && ((e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e.message || ''))) || 'no se pudo guardar la foto en este equipo (poco espacio, o navegador en modo invitado/incógnito)'); } } }));
       if (m.size) {
         const cur = DATA[s].find(x => x.id === id) || loc, nuevo = cambiaRefs(cur, m);
-        await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('guardado cancelado')); });
+        await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error || new Error('no se pudo guardar la foto en este equipo (poco espacio, o navegador en modo invitado/incógnito)')); tx.onabort = () => rej(tx.error || new Error('no se pudo guardar la foto en este equipo (poco espacio, o navegador en modo invitado/incógnito)')); });
         const i = DATA[s].findIndex(x => x.id === id); if (i >= 0) DATA[s][i] = nuevo; hechos++;
       }
       if (falta) resto.push(k);
