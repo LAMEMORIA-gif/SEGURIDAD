@@ -33,11 +33,29 @@ const rxTipReg = [];
   document.addEventListener('click', e => { const c = e.target.closest && e.target.closest('.rx-pt'); if (c) { const d = rxTipReg[+c.dataset.tip]; if (d && d.foto) rxLightbox(d.foto); } });
 })();
 
+// ---------- imagen satelital de fondo (Esri World Imagery; necesita internet, sin internet queda el plano) ----------
+const rxSatOn = () => { try { return localStorage.getItem('rx_sat') !== '0'; } catch (e) { return true; } };
+function rxTilesSVG(inv, X, Y, W, H) {
+  const a = inv(0, 0), b = inv(W, H), latN = a.lat, latS = b.lat, lngW = a.lng, lngE = b.lng;
+  const mpp = Math.max(0.05, (latN - latS) * 111320 / H), cosL = Math.cos((latN + latS) / 2 * Math.PI / 180);
+  let z = Math.max(8, Math.min(18, Math.round(Math.log2(156543.03 * cosL / mpp)) + 1));
+  const tx = (lng, z_) => Math.floor((lng + 180) / 360 * 2 ** z_), ty = (lat, z_) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z_); };
+  let x0, x1, y0, y1;
+  for (; ;) { x0 = tx(lngW, z); x1 = tx(lngE, z); y0 = ty(latN, z); y1 = ty(latS, z); if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 36 || z <= 8) break; z--; }
+  const lg = (x, z_) => x / 2 ** z_ * 360 - 180, lt = (y, z_) => 180 / Math.PI * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y / 2 ** z_));
+  let s = '';
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const nw = { lat: lt(y, z), lng: lg(x, z) }, se = { lat: lt(y + 1, z), lng: lg(x + 1, z) }, px = X(nw), py = Y(nw);
+    s += `<image href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${(X(se) - px + .8).toFixed(2)}" height="${(Y(se) - py + .8).toFixed(2)}" preserveAspectRatio="none"/>`;
+  }
+  return s;
+}
+
 // ---------- mapa de rutas (plano de coordenadas, funciona sin internet) ----------
 function rxMapaSVG(rs, opc) {
   opc = opc || {};
   const W = opc.W || 760, H = opc.H || 420, pad = 28;
-  const pts = rs.flatMap(r => (r.ruta || []).filter(p => p.lat != null && p.lng != null));
+  const pts = rs.flatMap(r => (r.ruta || []).filter(p => p.lat != null && p.lng != null)).concat(opc.incluir || []);
   if (pts.length < 2) return '<div class="vacio">No hay puntos GPS suficientes para dibujar la ruta.</div>';
   const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
   const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
@@ -46,16 +64,20 @@ function rxMapaSVG(rs, opc) {
   const esc_ = Math.min((W - pad * 2) / sx, (H - pad * 2) / sy);
   const offX = (W - sx * esc_) / 2, offY = (H - sy * esc_) / 2;
   const X = p => offX + (p.lng - minLng) * k * esc_, Y = p => H - offY - (p.lat - minLat) * esc_;
-  const areas = []; rs.forEach(r => { const a = normCampo(r.area); if (!areas.includes(a)) areas.push(a); });
+  const areas = []; rs.forEach(r => { const a = normCampo(r.area); if (!areas.includes(a)) areas.push(a); }); (opc.areas || []).forEach(a => { if (!areas.includes(a)) areas.push(a); });
+  const sat = opc.sat !== false && rxSatOn(), inv = (x, y) => ({ lng: minLng + (x - offX) / (k * esc_), lat: minLat + (H - offY - y) / esc_ });
   const col = a => RX_PAL[areas.indexOf(a) % RX_PAL.length];
-  let g = `<rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#0c2070"/>`;
-  for (let i = 1; i < 6; i++) g += `<line x1="${i * W / 6}" x2="${i * W / 6}" y1="0" y2="${H}" class="gl" opacity=".35"/>`;
-  for (let i = 1; i < 4; i++) g += `<line y1="${i * H / 4}" y2="${i * H / 4}" x1="0" x2="${W}" class="gl" opacity=".35"/>`;
-  if (typeof geoDe === 'function') areas.forEach(a => { const ge = geoDe(a); if (ge) g += `<circle cx="${X(ge).toFixed(1)}" cy="${Y(ge).toFixed(1)}" r="${(ge.radioM / 111320 * esc_).toFixed(1)}" fill="${col(a)}" fill-opacity=".07" stroke="${col(a)}" stroke-opacity=".8" stroke-dasharray="6 4"><title>Geocerca ${esc(a)} · radio ${ge.radioM} m</title></circle>`; });
+  let g = `<defs><clipPath id="rxclip"><rect x="0" y="0" width="${W}" height="${H}" rx="8"/></clipPath></defs><rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#0c2070"/>`;
+  if (sat) g += `<g clip-path="url(#rxclip)">${rxTilesSVG(inv, X, Y, W, H)}<rect x="0" y="0" width="${W}" height="${H}" fill="#000" opacity=".10"/></g><text x="${W - 6}" y="${H - 6}" text-anchor="end" font-size="10" fill="#fff" stroke="#000" stroke-width="2.5" paint-order="stroke">Imagen: Esri, Maxar, Earthstar Geographics</text>`;
+  if (!sat) for (let i = 1; i < 6; i++) g += `<line x1="${i * W / 6}" x2="${i * W / 6}" y1="0" y2="${H}" class="gl" opacity=".35"/>`;
+  if (!sat) for (let i = 1; i < 4; i++) g += `<line y1="${i * H / 4}" y2="${i * H / 4}" x1="0" x2="${W}" class="gl" opacity=".35"/>`;
+  if (typeof geoDe === 'function') areas.forEach(a => { const ge = geoDe(a); if (ge) g += `<circle cx="${X(ge).toFixed(1)}" cy="${Y(ge).toFixed(1)}" r="${(ge.radioM / 111320 * esc_).toFixed(1)}" fill="${col(a)}" fill-opacity="${sat ? .10 : .07}" stroke="${sat ? '#fff' : col(a)}" stroke-opacity=".9" stroke-width="${sat ? 2.5 : 1}" stroke-dasharray="6 4"><title>Geocerca ${esc(a)} · radio ${ge.radioM} m</title></circle>` + (opc.centro ? `<circle cx="${X(ge).toFixed(1)}" cy="${Y(ge).toFixed(1)}" r="4" fill="#fff" stroke="#000"><title>Centro de la geocerca</title></circle>` : ''); });
   rs.forEach(r => {
     const p = (r.ruta || []).filter(x => x.lat != null && x.lng != null); if (p.length < 2) return;
     const paso = Math.ceil(p.length / 600), q = p.filter((_, i) => i % paso === 0 || i === p.length - 1);
-    g += `<polyline points="${q.map(z => X(z).toFixed(1) + ',' + Y(z).toFixed(1)).join(' ')}" fill="none" stroke="${col(normCampo(r.area))}" stroke-width="2" stroke-opacity=".75" stroke-linejoin="round"><title>${esc(r.guardia)} · ${esc(r.area)} · ${fmtFH(r.inicio)}</title></polyline>`;
+    const pl = q.map(z => X(z).toFixed(1) + ',' + Y(z).toFixed(1)).join(' ');
+    if (sat) g += `<polyline points="${pl}" fill="none" stroke="#000" stroke-width="4.5" stroke-opacity=".5" stroke-linejoin="round"/>`;
+    g += `<polyline points="${pl}" fill="none" stroke="${col(normCampo(r.area))}" stroke-width="2" stroke-opacity=".75" stroke-linejoin="round"><title>${esc(r.guardia)} · ${esc(r.area)} · ${fmtFH(r.inicio)}</title></polyline>`;
   });
   const dot = (p, c, rad, t, info) => {
     const id = info ? rxTipReg.push(info) - 1 : -1;
@@ -151,11 +173,11 @@ function rxGraficas(rs) {
 function rxCardMapa(rs) {
   const g = {}; rs.forEach(r => { if ((r.ruta || []).some(p => p.lat != null)) (g[normCampo(r.area)] = g[normCampo(r.area)] || []).push(r); });
   const ks = Object.keys(g); if (!ks.length) return card('Mapa de rutas recorridas (GPS)', '<div class="vacio">Sin datos GPS en este periodo</div>');
-  return '<h3 class="sec">Mapa de rutas recorridas (GPS)</h3><div class="grid2">' + ks.map(k => card(rxBonito(k) + ' · ' + g[k].length + ' rondín(es)', rxMapaSVG(g[k], { W: 560, H: 380 }))).join('') + '</div>';
+  return '<h3 class="sec">Mapa de rutas recorridas (GPS) <button class="btn sec" id="rxSat" style="margin-left:10px;font-size:13px">' + (rxSatOn() ? '🗺 Ver plano' : '🛰 Ver satélite') + '</button></h3><div class="grid2">' + ks.map(k => card(rxBonito(k) + ' · ' + g[k].length + ' rondín(es)', rxMapaSVG(g[k], { W: 560, H: 380 }))).join('') + '</div>';
 }
 function rxCardGaleria(rs) {
   const fs = rs.flatMap(r => rxFilas(r).filter(f => f.foto).map(f => Object.assign({ g: r.guardia }, f))).sort((a, b) => (b.ts || 0) - (a.ts || 0));
   if (!fs.length) return card('Galería de puntos de control', '<div class="vacio">Los rondines de este periodo no traen fotografías.</div>');
   return `<details class="mas card"><summary><b>Galería de puntos de control</b> · ${fs.length} fotos (muestra las 12 más recientes)</summary><div class="thumbs">${fs.slice(0, 12).map(rxThumb).join('')}</div></details>`;
 }
-function bindRondinesExtra(el) { el.addEventListener('click', e => { if (e.target.classList && e.target.classList.contains('rx-foto')) rxLightbox(e.target.src); }); }
+function bindRondinesExtra(el) { el.addEventListener('click', e => { if (e.target.classList && e.target.classList.contains('rx-foto')) rxLightbox(e.target.src); if (e.target.id === 'rxSat') { try { localStorage.setItem('rx_sat', rxSatOn() ? '0' : '1'); } catch (x) { } renderApp(); } }); }
