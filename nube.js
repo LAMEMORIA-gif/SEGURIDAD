@@ -100,12 +100,11 @@
   const colaHid = () => { try { return JSON.parse(LS.g('hid') || '[]'); } catch (e) { return []; } };
   async function hidratar(c) {
     const q = colaHid(); if (!q.length || !fotosOn()) return 0;
-    const t0 = Date.now(), resto = []; let hechos = 0;
-    for (const k of q) {
-      if (Date.now() - t0 > 20000) { resto.push(k); continue; }
-      const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), loc = DATA[s] && DATA[s].find(x => x.id === id); if (!loc) continue;
+    const t0 = Date.now(), resto = []; let hechos = 0, idx = 0;
+    async function uno(k) {
+      const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), loc = DATA[s] && DATA[s].find(x => x.id === id); if (!loc) return;
       const m = new Map(); let falta = false;
-      for (const ref of refsDe(loc)) { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const a = alias(); a[await sha(du)] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) falta = true; } }
+      await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) falta = true; } }));
       if (m.size) {
         const cur = DATA[s].find(x => x.id === id) || loc, nuevo = cambiaRefs(cur, m);
         await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
@@ -113,6 +112,9 @@
       }
       if (falta) resto.push(k);
     }
+    // varios registros a la vez (6): la descarga de fotos es mucho más rápida que de una en una
+    async function obrero() { while (idx < q.length) { const k = q[idx++]; if (Date.now() - t0 > 25000) { resto.push(k); continue; } await uno(k); } }
+    await Promise.all(Array.from({ length: 6 }, obrero));
     LS.s('hid', JSON.stringify(resto)); return hechos;
   }
 
@@ -219,6 +221,7 @@
       if (manual) toast('Nube al día' + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
     } catch (e) { ST.msg = (e && e.message) || 'Error de sincronización'; ST.cls = 'mal'; token = null; if (manual) toast(ST.msg, 'mal'); }
     ST.ocupado = false; pintaEstado();
+    if (colaHid().length && fotosOn() && cfg().on && !ST.cls.includes('mal')) setTimeout(() => sincronizar(false), 1500); // sigue bajando fotos sin esperar 30 s
   }
   function refrescar(n) {
     const ae = document.activeElement, escribiendo = ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
