@@ -93,9 +93,12 @@
     return w(obj);
   }
   async function descargarFoto(c, ruta) {
-    const r = await ft(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token } });
-    if (!r.ok) { const tx = await r.text().catch(() => ''); throw Object.assign(new Error('foto ' + r.status + ' ' + tx.slice(0, 120)), { st: r.status }); }
-    const b = await r.blob(); return await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), 45000); // cubre también la descarga del cuerpo
+    try {
+      const r = await fetch(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token }, signal: ac.signal });
+      if (!r.ok) { const tx = await r.text().catch(() => ''); throw Object.assign(new Error('foto ' + r.status + ' ' + tx.slice(0, 120)), { st: r.status }); }
+      const b = await r.blob(); return await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+    } finally { clearTimeout(t); }
   }
   const refsDe = o => { const s = new Set(); JSON.stringify(o, (k, v) => { if (typeof v === 'string' && v.startsWith('nube:')) s.add(v); return v; }); return [...s]; };
   const cambiaRefs = (v, m) => { if (typeof v === 'string' && v.startsWith('nube:')) return m.has(v) ? m.get(v) : v; if (Array.isArray(v)) return v.map(x => cambiaRefs(x, m)); if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = cambiaRefs(v[k], m); return o; } return v; };
@@ -109,13 +112,13 @@
       await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) { falta = true; ST.hidErr = (e && e.name === 'AbortError') ? 'tiempo agotado al bajar una foto (internet lento)' : ((e && e.message) || 'error'); } } }));
       if (m.size) {
         const cur = DATA[s].find(x => x.id === id) || loc, nuevo = cambiaRefs(cur, m);
-        await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+        await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('guardado cancelado')); });
         const i = DATA[s].findIndex(x => x.id === id); if (i >= 0) DATA[s][i] = nuevo; hechos++;
       }
       if (falta) resto.push(k);
     }
     // varios registros a la vez (6): la descarga de fotos es mucho más rápida que de una en una
-    async function obrero() { while (idx < q.length) { const k = q[idx++]; ST.msg = 'Sincronizando… (bajando fotos ' + idx + ' de ' + q.length + ')'; pintaEstado(); if (Date.now() - t0 > 25000) { resto.push(k); continue; } await uno(k); } }
+    async function obrero() { while (idx < q.length) { const k = q[idx++]; ST.msg = 'Sincronizando… (bajando fotos ' + idx + ' de ' + q.length + ')'; pintaEstado(); if (Date.now() - t0 > 25000) { resto.push(k); continue; } let to; try { await Promise.race([uno(k), new Promise((_, rj) => { to = setTimeout(() => rj(new Error('se atascó un registro (' + k.split('|')[0] + ')')), 90000); })]); } catch (e) { resto.push(k); ST.hidErr = (e && e.message) || 'error'; } finally { clearTimeout(to); } } }
     await Promise.all(Array.from({ length: 6 }, obrero));
     LS.s('hid', JSON.stringify(resto)); return hechos;
   }
