@@ -94,7 +94,7 @@
   }
   async function descargarFoto(c, ruta) {
     const r = await ft(c.url + '/storage/v1/object/authenticated/evidencias/' + ruta, { headers: { apikey: c.key, Authorization: 'Bearer ' + token } });
-    if (!r.ok) throw Object.assign(new Error('foto ' + r.status), { st: r.status });
+    if (!r.ok) { const tx = await r.text().catch(() => ''); throw Object.assign(new Error('foto ' + r.status + ' ' + tx.slice(0, 120)), { st: r.status }); }
     const b = await r.blob(); return await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
   }
   const refsDe = o => { const s = new Set(); JSON.stringify(o, (k, v) => { if (typeof v === 'string' && v.startsWith('nube:')) s.add(v); return v; }); return [...s]; };
@@ -102,11 +102,11 @@
   const colaHid = () => { try { return JSON.parse(LS.g('hid') || '[]'); } catch (e) { return []; } };
   async function hidratar(c) {
     const q = colaHid(); if (!q.length || !fotosOn()) return 0;
-    const t0 = Date.now(), resto = []; let hechos = 0, idx = 0;
+    const t0 = Date.now(), resto = []; let hechos = 0, idx = 0; ST.hidErr = '';
     async function uno(k) {
       const p = k.indexOf('|'), s = k.slice(0, p), id = k.slice(p + 1), loc = DATA[s] && DATA[s].find(x => x.id === id); if (!loc) return;
       const m = new Map(); let falta = false;
-      await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) falta = true; } }));
+      await Promise.all(refsDe(loc).map(async ref => { try { const du = await descargarFoto(c, ref.slice(5)); m.set(ref, du); const h = await sha(du), a = alias(); a[h] = ref.slice(5); LS.s('fotos_alias', JSON.stringify(a)); } catch (e) { if (!(e && e.st === 404)) { falta = true; ST.hidErr = (e && e.name === 'AbortError') ? 'tiempo agotado al bajar una foto (internet lento)' : ((e && e.message) || 'error'); } } }));
       if (m.size) {
         const cur = DATA[s].find(x => x.id === id) || loc, nuevo = cambiaRefs(cur, m);
         await new Promise((res, rej) => { const tx = _db.transaction(s, 'readwrite'); tx.objectStore(s).put(nuevo); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
@@ -217,7 +217,7 @@
     ST.ocupado = true; ST.ini = Date.now(); ST.msg = 'Sincronizando…'; pintaEstado();
     try {
       await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c), fh = await hidratar(c);
-      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) ST.msg += ' · descargando fotos (' + colaHid().length + ')'; { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
+      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) { ST.msg += ' · descargando fotos (' + colaHid().length + ')'; if (ST.hidErr) { ST.msg += ' · ERROR: ' + ST.hidErr; ST.cls = 'mal'; } } { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
       if (fh && !g && !b) refrescar(fh);
       if (g) { toast('Recibidos ' + g + ' envíos de los guardias', 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
       if (manual) toast('Nube al día' + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
