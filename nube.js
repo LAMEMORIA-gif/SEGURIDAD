@@ -115,7 +115,7 @@
       if (falta) resto.push(k);
     }
     // varios registros a la vez (6): la descarga de fotos es mucho más rápida que de una en una
-    async function obrero() { while (idx < q.length) { const k = q[idx++]; if (Date.now() - t0 > 25000) { resto.push(k); continue; } await uno(k); } }
+    async function obrero() { while (idx < q.length) { const k = q[idx++]; ST.msg = 'Sincronizando… (bajando fotos ' + idx + ' de ' + q.length + ')'; pintaEstado(); if (Date.now() - t0 > 25000) { resto.push(k); continue; } await uno(k); } }
     await Promise.all(Array.from({ length: 6 }, obrero));
     LS.s('hid', JSON.stringify(resto)); return hechos;
   }
@@ -152,7 +152,7 @@
       if (cur) { const t = cur.t, S = cur.s, I = cur.i; q += '&or=' + encodeURIComponent('(actualizado.gt."' + t + '",and(actualizado.eq."' + t + '",store.gt."' + S + '"),and(actualizado.eq."' + t + '",store.eq."' + S + '",id.gt."' + I + '"))'); }
       const r = await ft(q, { headers: hdr(c) });
       if (!r.ok) throw new Error(r.status === 404 ? 'Falta crear la tabla en Supabase (Paso 1)' : 'Error al bajar (' + r.status + ')');
-      const rows = await r.json(); if (!rows.length) break;
+      const rows = await r.json(); if (!rows.length) break; ST.msg = 'Sincronizando… (bajando datos: ' + (total + rows.length) + ')'; pintaEstado();
       const pend = cola(), porStore = {};
       rows.forEach(x => { if (SYNC.includes(x.store) && !pend[x.store + '|' + x.id]) (porStore[x.store] = porStore[x.store] || []).push(x); });
       for (const s of Object.keys(porStore)) total += await aplicar(s, porStore[s]);
@@ -216,7 +216,8 @@
     if (ST.ocupado) { if (Date.now() - (ST.ini || 0) > 180000) ST.ocupado = false; else return; } if (!navigator.onLine) { ST.msg = 'Sin señal: se guarda en este equipo'; ST.cls = ''; pintaEstado(); return; }
     ST.ocupado = true; ST.ini = Date.now(); ST.msg = 'Sincronizando…'; pintaEstado();
     try {
-      await entrar(c); const g = await recibirBuzon(c), s = await subir(c), b = await bajar(c), fh = await hidratar(c);
+      const fase = t => { ST.msg = 'Sincronizando… ' + t; pintaEstado(); };
+      fase('(entrando)'); await entrar(c); fase('(revisando buzón)'); const g = await recibirBuzon(c); fase('(subiendo cambios)'); const s = await subir(c); fase('(bajando datos)'); const b = await bajar(c); fase('(bajando fotos)'); const fh = await hidratar(c);
       ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) { ST.msg += ' · descargando fotos (' + colaHid().length + ')'; if (ST.hidErr) { ST.msg += ' · ERROR: ' + ST.hidErr; ST.cls = 'mal'; } } { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
       if (fh && !g && !b) refrescar(fh);
       if (g) { toast('Recibidos ' + g + ' envíos de los guardias', 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
