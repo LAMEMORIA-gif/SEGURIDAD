@@ -3,7 +3,7 @@ const RX_PAL = ['#ffb45e', '#4cd07a', '#f2c744', '#ff7a70', '#a9ccff', '#d68cff'
 const rxKey = t => String(t || 'Sin área').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
 const rxBonito = t => { const c = CAMPOS_LM.nombres.concat(['Otros', 'Sin campo']).find(x => rxKey(x) === rxKey(t)); if (c) return c; const s = rxKey(t); return s.charAt(0) + s.slice(1).toLowerCase(); };
 function rxKm(ruta) {
-  const p = (ruta || []).filter(x => x.lat != null && x.lng != null); let d = 0;
+  const p = rxSinAtipicos(ruta); let d = 0;
   for (let i = 1; i < p.length; i++) {
     const R = 6371, rad = Math.PI / 180, dl = (p[i].lat - p[i - 1].lat) * rad, dg = (p[i].lng - p[i - 1].lng) * rad;
     const a = Math.sin(dl / 2) ** 2 + Math.cos(p[i - 1].lat * rad) * Math.cos(p[i].lat * rad) * Math.sin(dg / 2) ** 2;
@@ -38,23 +38,35 @@ const rxSatOn = () => { try { return localStorage.getItem('rx_sat') !== '0'; } c
 function rxTilesSVG(inv, X, Y, W, H) {
   const a = inv(0, 0), b = inv(W, H), latN = a.lat, latS = b.lat, lngW = a.lng, lngE = b.lng;
   const mpp = Math.max(0.05, (latN - latS) * 111320 / H), cosL = Math.cos((latN + latS) / 2 * Math.PI / 180);
-  let z = Math.max(8, Math.min(18, Math.round(Math.log2(156543.03 * cosL / mpp)) + 1));
+  const z0 = Math.max(8, Math.min(17, Math.round(Math.log2(156543.03 * cosL / mpp)) + 1));
   const tx = (lng, z_) => Math.floor((lng + 180) / 360 * 2 ** z_), ty = (lat, z_) => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 2 ** z_); };
-  let x0, x1, y0, y1;
-  for (; ;) { x0 = tx(lngW, z); x1 = tx(lngE, z); y0 = ty(latN, z); y1 = ty(latS, z); if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 36 || z <= 8) break; z--; }
   const lg = (x, z_) => x / 2 ** z_ * 360 - 180, lt = (y, z_) => 180 / Math.PI * Math.atan(Math.sinh(Math.PI - 2 * Math.PI * y / 2 ** z_));
-  let s = '';
-  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
-    const nw = { lat: lt(y, z), lng: lg(x, z) }, se = { lat: lt(y + 1, z), lng: lg(x + 1, z) }, px = X(nw), py = Y(nw);
-    s += `<image href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${(X(se) - px + .8).toFixed(2)}" height="${(Y(se) - py + .8).toFixed(2)}" preserveAspectRatio="none"/>`;
-  }
-  return s;
+  // dos capas: una gruesa debajo (siempre hay imagen) y la detallada encima (si falta un azulejo detallado se ve la gruesa)
+  const capa = z => {
+    let x0, x1, y0, y1;
+    for (; ;) { x0 = tx(lngW, z); x1 = tx(lngE, z); y0 = ty(latN, z); y1 = ty(latS, z); if ((x1 - x0 + 1) * (y1 - y0 + 1) <= 30 || z <= 6) break; z--; }
+    let s = '';
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const nw = { lat: lt(y, z), lng: lg(x, z) }, se = { lat: lt(y + 1, z), lng: lg(x + 1, z) }, px = X(nw), py = Y(nw);
+      s += `<image href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}" x="${px.toFixed(2)}" y="${py.toFixed(2)}" width="${(X(se) - px + .8).toFixed(2)}" height="${(Y(se) - py + .8).toFixed(2)}" preserveAspectRatio="none"/>`;
+    }
+    return s;
+  };
+  return capa(Math.max(6, z0 - 3)) + capa(z0);
 }
 
 // ---------- mapa de rutas (plano de coordenadas, funciona sin internet) ----------
+// quita los puntos GPS muy lejanos al grueso del recorrido (suele ser el primer fix de señal, que traza una línea falsa de kilómetros)
+function rxSinAtipicos(ruta) {
+  const p = (ruta || []).filter(x => x.lat != null && x.lng != null); if (p.length < 6) return p;
+  const med = a => { const s = a.map(v => v).sort((x, y) => x - y); return s[s.length >> 1]; }, cl = med(p.map(x => x.lat)), cg = med(p.map(x => x.lng)), cosL = Math.cos(cl * Math.PI / 180);
+  const d = x => Math.hypot((x.lat - cl) * 111320, (x.lng - cg) * 111320 * cosL), md = med(p.map(d)), lim = Math.max(800, md * 4);
+  return p.filter(x => d(x) <= lim);
+}
 function rxMapaSVG(rs, opc) {
   opc = opc || {};
   const W = opc.W || 760, H = opc.H || 420, pad = 28;
+  rs = rs.map(r => Object.assign({}, r, { ruta: rxSinAtipicos(r.ruta) }));
   const pts = rs.flatMap(r => (r.ruta || []).filter(p => p.lat != null && p.lng != null)).concat(opc.incluir || []);
   if (pts.length < 2) return '<div class="vacio">No hay puntos GPS suficientes para dibujar la ruta.</div>';
   const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);

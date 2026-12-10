@@ -190,8 +190,8 @@
   const saltados = () => { try { return JSON.parse(LS.g('buzon_saltados') || '[]'); } catch (e) { return []; } };
   async function recibirBuzon(c) {
     let total = 0; const omit = new Set(saltados());
-    for (let vuelta = 0; vuelta < 10; vuelta++) {
-      const r = await ft(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=10', { headers: hdr(c) });
+    for (let vuelta = 0; vuelta < 30; vuelta++) {
+      const r = await ft(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=3', { headers: hdr(c) });
       if (!r.ok) { if (r.status === 404 || r.status === 403) return total; throw new Error('Error al revisar el buzón (' + r.status + ')'); }
       const filas = (await r.json()).filter(f => !omit.has(f.id)); if (!filas.length) break;
       for (const f of filas) {
@@ -239,7 +239,7 @@
   function arrancar() {
     clearInterval(timer);
     if (!cfg().on) { ST.msg = 'Nube apagada'; pintaEstado(); return; }
-    ST.pend = Object.keys(cola()).length; sincronizar(false); timer = setInterval(() => sincronizar(false), 30000);
+    ST.pend = Object.keys(cola()).length; sincronizar(false); timer = setInterval(() => sincronizar(false), 15000);
   }
   window.addEventListener('online', () => sincronizar(false));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(false); });
