@@ -63,6 +63,7 @@ function rxSinAtipicos(ruta) {
   const d = x => Math.hypot((x.lat - cl) * 111320, (x.lng - cg) * 111320 * cosL), md = med(p.map(d)), lim = Math.max(800, md * 4);
   return p.filter(x => d(x) <= lim);
 }
+let rxClipN = 0;
 function rxMapaSVG(rs, opc) {
   opc = opc || {};
   const W = opc.W || 760, H = opc.H || 420, pad = 28;
@@ -78,9 +79,9 @@ function rxMapaSVG(rs, opc) {
   const X = p => offX + (p.lng - minLng) * k * esc_, Y = p => H - offY - (p.lat - minLat) * esc_;
   const areas = []; rs.forEach(r => { const a = normCampo(r.area); if (!areas.includes(a)) areas.push(a); }); (opc.areas || []).forEach(a => { if (!areas.includes(a)) areas.push(a); });
   const sat = opc.sat !== false && rxSatOn(), inv = (x, y) => ({ lng: minLng + (x - offX) / (k * esc_), lat: minLat + (H - offY - y) / esc_ });
-  const col = a => RX_PAL[areas.indexOf(a) % RX_PAL.length];
-  let g = `<defs><clipPath id="rxclip"><rect x="0" y="0" width="${W}" height="${H}" rx="8"/></clipPath></defs><rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#0c2070"/>`;
-  if (sat) g += `<g clip-path="url(#rxclip)">${rxTilesSVG(inv, X, Y, W, H)}<rect x="0" y="0" width="${W}" height="${H}" fill="#000" opacity=".10"/></g><text x="${W - 6}" y="${H - 6}" text-anchor="end" font-size="10" fill="#fff" stroke="#000" stroke-width="2.5" paint-order="stroke">Imagen: Esri, Maxar, Earthstar Geographics</text>`;
+  const col = a => RX_PAL[areas.indexOf(a) % RX_PAL.length], cid = 'rxclip' + (++rxClipN); // id único: si hay dos mapas en pantalla, el recorte de uno no debe afectar al otro
+  let g = `<defs><clipPath id="${cid}"><rect x="0" y="0" width="${W}" height="${H}" rx="8"/></clipPath></defs><rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#0c2070"/>`;
+  if (sat) g += `<g clip-path="url(#${cid})">${rxTilesSVG(inv, X, Y, W, H)}<rect x="0" y="0" width="${W}" height="${H}" fill="#000" opacity=".10"/></g><text x="${W - 6}" y="${H - 6}" text-anchor="end" font-size="10" fill="#fff" stroke="#000" stroke-width="2.5" paint-order="stroke">Imagen: Esri, Maxar, Earthstar Geographics</text>`;
   if (!sat) for (let i = 1; i < 6; i++) g += `<line x1="${i * W / 6}" x2="${i * W / 6}" y1="0" y2="${H}" class="gl" opacity=".35"/>`;
   if (!sat) for (let i = 1; i < 4; i++) g += `<line y1="${i * H / 4}" y2="${i * H / 4}" x1="0" x2="${W}" class="gl" opacity=".35"/>`;
   if (typeof geoDe === 'function') areas.forEach(a => { const ge = geoDe(a); if (ge) g += `<circle cx="${X(ge).toFixed(1)}" cy="${Y(ge).toFixed(1)}" r="${(ge.radioM / 111320 * esc_).toFixed(1)}" fill="${col(a)}" fill-opacity="${sat ? .10 : .07}" stroke="${sat ? '#fff' : col(a)}" stroke-opacity=".9" stroke-width="${sat ? 2.5 : 1}" stroke-dasharray="6 4"><title>Geocerca ${esc(a)} · radio ${ge.radioM} m</title></circle>` + (opc.centro ? `<circle cx="${X(ge).toFixed(1)}" cy="${Y(ge).toFixed(1)}" r="4" fill="#fff" stroke="#000"><title>Centro de la geocerca</title></circle>` : ''); });
