@@ -6,15 +6,37 @@ const MUN_RE = /polic[ií]a municipal|la municipal|municipales|c[aá]rcel munici
 const APOYO_MANUAL = { 47: { ap: 'G', res: 'Presencia o apoyo en el lugar' }, 73: { ap: 'M', res: 'Acompañó a la ambulancia municipal' }, 173: { ap: 'G', res: 'Presencia o apoyo en el lugar' } };
 const AUT_ETQ = { M: 'Policía municipal', G: 'Guardia civil estatal', MG: 'Municipal y guardia civil' };
 // Recorridos de la policía municipal y la guardia civil estatal (183 en el año, febrero a diciembre; mayor carga de mayo a agosto).
-const RECORRIDOS_AUT = [['Febrero', 6], ['Marzo', 9], ['Abril', 13], ['Mayo', 22], ['Junio', 25], ['Julio', 27], ['Agosto', 24], ['Septiembre', 14], ['Octubre', 10], ['Noviembre', 26], ['Diciembre (al 6)', 7]];
+const REC_BASE = [['Febrero', 6], ['Marzo', 9], ['Abril', 13], ['Mayo', 22], ['Junio', 25], ['Julio', 27], ['Agosto', 24], ['Septiembre', 14], ['Octubre', 10], ['Noviembre', 26], ['Diciembre (al 6)', 7]];
 // Desglose por autoridad de los recorridos agregados desde noviembre: [guardia civil estatal, policía municipal]. Los meses anteriores solo tienen el total.
-const RECORRIDOS_DET = { 'Noviembre': [12, 7], 'Diciembre (al 6)': [5, 2] };
-const RECORRIDOS_TOTAL = RECORRIDOS_AUT.reduce((a, x) => a + x[1], 0);
+const REC_DET_BASE = { 'Noviembre': [12, 7], 'Diciembre (al 6)': [5, 2] };
+// A partir del 7 de diciembre los recorridos se cuentan solos con lo que el guardia registra en el control de acceso
+// (motivo de la visita «Recorrido Guardia Civil Estatal» o «Recorrido Policía Municipal»). Lo anterior es el conteo manual.
+const REC_CORTE = new Date(2026, 11, 7, 0, 0, 0).getTime(), REC_MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+let RECORRIDOS_AUT = REC_BASE.map(x => x.slice()), RECORRIDOS_DET = JSON.parse(JSON.stringify(REC_DET_BASE)), RECORRIDOS_KEYS = REC_BASE.map((_, j) => '2026-' + String(j + 2).padStart(2, '0')), RECORRIDOS_REG = [];
+let RECORRIDOS_TOTAL = RECORRIDOS_AUT.reduce((a, x) => a + x[1], 0);
+const recEsGuardia = a => /recorrido\s+guardia civil/i.test(a.motivoVisita || ''), recEsMun = a => /recorrido\s+polic[ií]a municipal/i.test(a.motivoVisita || '');
+function recSync() {
+  const acc = (typeof DATA !== 'undefined' && DATA.accesos) || [];
+  RECORRIDOS_REG = acc.filter(a => (recEsGuardia(a) || recEsMun(a)) && Number(a.horaIngreso) >= REC_CORTE).sort((a, b) => a.horaIngreso - b.horaIngreso);
+  RECORRIDOS_AUT = REC_BASE.map(x => x.slice()); RECORRIDOS_DET = JSON.parse(JSON.stringify(REC_DET_BASE)); RECORRIDOS_KEYS = REC_BASE.map((_, j) => '2026-' + String(j + 2).padStart(2, '0'));
+  const ult = acc.reduce((m, a) => Math.max(m, Number(a.horaIngreso) || 0), 0), dUlt = new Date(Math.max(ult, REC_CORTE));
+  RECORRIDOS_REG.forEach(a => {
+    const d = new Date(Number(a.horaIngreso)), k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); let j = RECORRIDOS_KEYS.indexOf(k);
+    if (j < 0) { RECORRIDOS_KEYS.push(k); RECORRIDOS_AUT.push([REC_MESES[d.getMonth()] + (d.getFullYear() !== 2026 ? ' ' + d.getFullYear() : ''), 0]); j = RECORRIDOS_AUT.length - 1; }
+    RECORRIDOS_AUT[j][1]++;
+    const nm = RECORRIDOS_AUT[j][0]; (RECORRIDOS_DET[nm] = RECORRIDOS_DET[nm] || [0, 0])[recEsGuardia(a) ? 0 : 1]++;
+  });
+  // el nombre de diciembre indica hasta qué día llega el conteo
+  const jd = RECORRIDOS_KEYS.indexOf('2026-12'); if (jd >= 0 && RECORRIDOS_REG.length) { const viejo = RECORRIDOS_AUT[jd][0]; RECORRIDOS_AUT[jd][0] = 'Diciembre (al ' + dUlt.getDate() + ')'; if (RECORRIDOS_DET[viejo]) { RECORRIDOS_DET[RECORRIDOS_AUT[jd][0]] = RECORRIDOS_DET[viejo]; if (viejo !== RECORRIDOS_AUT[jd][0]) delete RECORRIDOS_DET[viejo]; } }
+  RECORRIDOS_TOTAL = RECORRIDOS_AUT.reduce((a, x) => a + x[1], 0);
+}
+
 function recDetTxt() {
-  const g = Object.values(RECORRIDOS_DET).reduce((a, x) => a + x[0], 0), m = Object.values(RECORRIDOS_DET).reduce((a, x) => a + x[1], 0);
-  return `${g} de guardia civil estatal y ${m} de policía municipal (noviembre: ${RECORRIDOS_DET['Noviembre'][0]} y ${RECORRIDOS_DET['Noviembre'][1]}; diciembre al 6: ${RECORRIDOS_DET['Diciembre (al 6)'][0]} y ${RECORRIDOS_DET['Diciembre (al 6)'][1]})`;
+  const ks = Object.keys(RECORRIDOS_DET), g = ks.reduce((a, k) => a + RECORRIDOS_DET[k][0], 0), m = ks.reduce((a, k) => a + RECORRIDOS_DET[k][1], 0);
+  return `${g} de guardia civil estatal y ${m} de policía municipal (` + ks.map(k => k.toLowerCase() + ': ' + RECORRIDOS_DET[k][0] + ' y ' + RECORRIDOS_DET[k][1]).join('; ') + ')';
 }
 function cardRecorridosAut() {
+  recSync();
   const pico = RECORRIDOS_AUT.slice(3, 7).reduce((a, x) => a + x[1], 0), mx = Math.max(...RECORRIDOS_AUT.map(x => x[1]));
   let acum = 0;
   const filas = RECORRIDOS_AUT.map(([m, n]) => { acum += n; return { m, n, pct: Math.round(n / RECORRIDOS_TOTAL * 1000) / 10, acum, pico: n === mx }; });
@@ -24,10 +46,11 @@ function cardRecorridosAut() {
     tabla([{ t: 'Mes', f: x => x.m }, { t: 'Recorridos', f: x => x.n + (x.pico ? ' (mes con más)' : '') }, { t: '% del año', f: x => x.pct + ' %' }, { t: 'Acumulado', f: x => x.acum }], filas));
 }
 function tabRecorridosHTML() {
+  recSync();
   const inc = V.incidencias(), esAlc = i => /^IntroAlcohol$|introducci[oó]n de alcohol/i.test(i.problema || '');
   const mesK = (i, n) => { const d = new Date(i.fecha); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
   const filas = RECORRIDOS_AUT.map(([m, n], j) => {
-    const k = '2026-' + String(j + 2).padStart(2, '0'), del = inc.filter(i => mesK(i) === k);
+    const k = RECORRIDOS_KEYS[j], del = inc.filter(i => mesK(i) === k);
     return { m, n, inc: del.length, alc: del.filter(esAlc).length, ap: del.filter(i => apoyoDe(i)).length };
   });
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0), pico = filas.slice(3, 7), resto = filas.filter((_, j) => j < 3 || j > 6);
@@ -44,6 +67,10 @@ function tabRecorridosHTML() {
     `<li>${r.total} de ${r.incidencias} incidencias (${r.pct} %) necesitaron su intervención; el resto se atendió con el personal de seguridad del rancho.</li>` +
     `<li>De febrero a diciembre se registraron ${alcT} incidencias de introducción de alcohol (${incT ? Math.round(alcT / incT * 100) : 0} % del total); ${alcP} ocurrieron de mayo a agosto y ${alcT - alcP} en el resto de los meses.</li>` +
     `<li><b>Pendiente de medir:</b> el ERP no tiene un indicador de venta de alcohol en el exterior de los campos, por lo que el efecto de los recorridos sobre esa venta no puede calcularse con los datos actuales. Para demostrarlo hace falta registrar ese dato mes a mes (puntos de venta detectados o reportes).</li></ul>`);
+  const hh = a => { const e = Number(a.horaIngreso), sa = a.horaSalida && a.horaSalida !== 'None' ? Number(a.horaSalida) : 0; return { f: new Date(e).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }), aut: recEsGuardia(a) ? 'Guardia civil estatal' : 'Policía municipal', campo: a.campo || '', nombre: a.nombre || '', un: a.numEconomico || a.placas || '', pers: a.numAcompanantes || '', dur: sa ? Math.round((sa - e) / 60000) + ' min' : 'sin salida', g: a.guardiaConfirma || '' }; };
+  h += card('Recorridos registrados en el control de acceso (' + RECORRIDOS_REG.length + ' desde el 7 de diciembre)',
+    '<p class="nota">Estos se cuentan solos: el guardia elige «Recorrido Guardia Civil Estatal» o «Recorrido Policía Municipal» como motivo al registrar la entrada. Los recorridos anteriores al 7 de diciembre son el conteo manual.</p>' +
+    (RECORRIDOS_REG.length ? tabla([{ t: 'Fecha y hora', f: x => x.f }, { t: 'Autoridad', f: x => x.aut }, { t: 'Campo', f: x => x.campo }, { t: 'Responsable', f: x => x.nombre }, { t: 'Unidad / placas', f: x => x.un }, { t: 'Personas', f: x => x.pers }, { t: 'Duración', f: x => x.dur }, { t: 'Guardia que registró', f: x => x.g }], RECORRIDOS_REG.slice().reverse().map(hh)) : '<div class="vacio">Todavía no hay recorridos registrados en el control de acceso.</div>'));
   return h;
 }
 function apoyoDe(i) {

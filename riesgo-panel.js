@@ -42,6 +42,7 @@ function rpDatos() {
 }
 
 function rpCompute() {
+  if (typeof recSync === 'function') recSync();
   const { inc, op } = rpDatos(), out = {}, tot = inc.length, pts = rpS(inc, r => r.peso), cerr = rpS(inc, r => r.cerrada ? 1 : 0);
   const fechas = inc.map(r => r.fecha).sort(), incDesde = fechas[0] || '1970-01-01', incHasta = fechas[fechas.length - 1] || '1970-01-01';
   const base = nombresCampos(); const cset = new Set(base.filter(campoSelOk)); inc.forEach(r => cset.add(r.campo)); op.forEach(r => cset.add(r.campo));
