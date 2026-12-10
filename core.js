@@ -50,12 +50,12 @@ const PLANTILLA_DEF = [
 ];
 
 // ---------- base de datos (IndexedDB) ----------
-const STORES = ['rondines', 'accesos', 'incidencias', 'rol', 'evaluaciones', 'operativo', 'rh', 'bitacora', 'config'];
+const STORES = ['rondines', 'accesos', 'incidencias', 'rol', 'evaluaciones', 'operativo', 'rh', 'bitacora', 'acciones', 'metas', 'config'];
 const DATA = {}; STORES.forEach(s => DATA[s] = []);
 let _db = null;
 function dbOpen() {
   return new Promise((res, rej) => {
-    const rq = indexedDB.open('seguridad_unificado_db', 2);
+    const rq = indexedDB.open('seguridad_unificado_db', 3);
     rq.onupgradeneeded = () => { STORES.forEach(s => { if (!rq.result.objectStoreNames.contains(s)) rq.result.createObjectStore(s, { keyPath: 'id' }); }); };
     rq.onsuccess = () => { _db = rq.result; res(); };
     rq.onerror = () => rej(rq.error);
@@ -661,6 +661,7 @@ async function arrancar() {
     try { await migrarCampos(); } catch (e) { console.error('migrarCampos', e); }
     try { await migrarFechasOperativoLegado(); } catch (e) { console.error('migrarFechasOperativoLegado', e); }
     try { await migrarHorasLlegadaInc(); } catch (e) { console.error('migrarHorasLlegadaInc', e); }
+    try { if (typeof rmMigrarAcciones === 'function') await rmMigrarAcciones(); } catch (e) { console.error('rmMigrarAcciones', e); }
   })();
   CARGA.catch(e => console.error('carga', e));
   if ('serviceWorker' in navigator) {

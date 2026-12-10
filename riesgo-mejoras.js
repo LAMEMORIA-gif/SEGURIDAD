@@ -76,7 +76,16 @@ function rmMapaCalorCard() {
 
 // ---------- 3) Seguimiento de acciones ----------
 const RM_ESTATUS = ['Pendiente', 'En proceso', 'Hecha', 'Cancelada'];
-const rmAcciones = () => cfgGet('acciones_riesgo', []);
+const rmAcciones = () => DATA.acciones || []; // ahora es un módulo propio que se sincroniza con la nube y queda en la bitácora
+// una sola vez: pasa al módulo nuevo las acciones que estaban guardadas solo en este equipo
+async function rmMigrarAcciones() {
+  const viejas = cfgGet('acciones_riesgo', []);
+  if (!viejas.length || cfgGet('acciones_migradas', 0)) return;
+  const ya = new Set(rmAcciones().map(x => x.id));
+  for (const a of viejas) if (a && a.id && !ya.has(a.id)) await dbPut('acciones', a);
+  await cfgSet('acciones_migradas', Date.now());
+}
+const rmATiempo = a => a.estatus === 'Hecha' && a.fechaCompromiso && a.cerrada ? a.cerrada <= fromISO(a.fechaCompromiso) + 864e5 - 1 : null;
 const rmVencida = a => a.estatus !== 'Hecha' && a.estatus !== 'Cancelada' && a.fechaCompromiso && fromISO(a.fechaCompromiso) < diaIni(Date.now());
 function rmAccionesHTML(o) {
   const ac = rmAcciones().slice().sort((a, b) => (+(a.estatus === 'Hecha' || a.estatus === 'Cancelada') - +(b.estatus === 'Hecha' || b.estatus === 'Cancelada')) || String(a.fechaCompromiso || '9999').localeCompare(String(b.fechaCompromiso || '9999')));
@@ -84,15 +93,16 @@ function rmAccionesHTML(o) {
   const validas = ac.filter(a => a.estatus !== 'Cancelada');
   const pillE = a => rmVencida(a) ? pill('Vencida', 'mal') : pill(a.estatus, a.estatus === 'Hecha' ? 'ok' : a.estatus === 'En proceso' ? 'warn' : '');
   const barra = puedeEditar() ? `<div class="barra-acc"><button class="btn" id="rmNueva">+ Nueva acción</button><button class="btn sec" id="rmDelPlan">Tomar del plan propuesto</button></div>` : soloLectura();
-  const resumen = `<div class="kpis">${kpi(abiertas.length, 'Acciones abiertas', abiertas.length ? 'warn' : 'ok')}${kpi(venc.length, 'Vencidas', venc.length ? 'mal' : 'ok')}${kpi(validas.length ? pct(hechas.length, validas.length) + '%' : '—', 'Cumplidas', '', hechas.length + ' de ' + validas.length)}</div>`;
+  const conPlazo = hechas.filter(a => rmATiempo(a) !== null), aTiempo = conPlazo.filter(a => rmATiempo(a)), dias = hechas.filter(a => a.cerrada && a.creada).map(a => (a.cerrada - a.creada) / 864e5);
+  const resumen = `<div class="kpis">${kpi(abiertas.length, 'Acciones abiertas', abiertas.length ? 'warn' : 'ok')}${kpi(venc.length, 'Vencidas', venc.length ? 'mal' : 'ok')}${kpi(validas.length ? pct(hechas.length, validas.length) + '%' : '—', 'Cumplidas', '', hechas.length + ' de ' + validas.length)}${kpi(conPlazo.length ? pct(aTiempo.length, conPlazo.length) + '%' : '—', 'Cerradas a tiempo', '', aTiempo.length + ' de ' + conPlazo.length + ' con fecha')}${kpi(dias.length ? Math.round(dias.reduce((s, x) => s + x, 0) / dias.length * 10) / 10 + ' d' : '—', 'Días promedio para cerrar', '', 'desde que se creó')}</div>`;
   const tb = ac.length ? tabla([
     { t: 'Estatus', h: 1, f: pillE }, { t: 'Dónde', f: a => a.campo || '—' }, { t: 'Acción', f: a => a.accion }, { t: 'Responsable', f: a => a.responsable || '—' },
-    { t: 'Fecha compromiso', f: a => a.fechaCompromiso ? fmtFecha(fromISO(a.fechaCompromiso)) : '—' }, { t: 'Avance / nota', f: a => a.nota || '' },
+    { t: 'Fecha compromiso', f: a => a.fechaCompromiso ? fmtFecha(fromISO(a.fechaCompromiso)) : '—' }, { t: 'Cierre', f: a => a.cerrada ? fmtFecha(a.cerrada) + (rmATiempo(a) === false ? ' (con retraso)' : rmATiempo(a) ? ' (a tiempo)' : '') : '—' }, { t: 'Avance / evidencia de cierre', f: a => a.nota || '' },
     { t: '', h: 1, f: a => puedeEditar() ? `<button class="mini" data-rm-ed="${esc(a.id)}">Editar</button>` : '' }
   ], ac, { wrap: 1 }) : '<div class="vacio">Aún no hay acciones. Agrega una o toma las del plan propuesto para darles responsable y fecha.</div>';
   return barra + resumen + tb;
 }
-function rmAccionesCard() { return card('Seguimiento de acciones', '<p class="nota">Compromisos de la junta: responsable, fecha y estatus. Se guardan en este equipo y se revisan en la siguiente junta; las vencidas se marcan en rojo.</p><div id="rmAcc"></div>'); }
+function rmAccionesCard() { return card('Seguimiento de acciones', '<p class="nota">Compromisos de la junta: responsable, fecha y estatus. Se sincronizan con la nube (se ven en todos los equipos) y cada cambio queda en la bitácora. Para cerrar una acción hay que anotar la evidencia. Las vencidas se marcan en rojo.</p><div id="rmAcc"></div>'); }
 function rmEditarAccion(a, o, despues) {
   const nuevo = !a.id; a = Object.assign({ campo: '', accion: '', responsable: '', fechaCompromiso: '', estatus: 'Pendiente', nota: '' }, a);
   const campos = ['Todos los campos'].concat(nombresCampos());
@@ -100,14 +110,16 @@ function rmEditarAccion(a, o, despues) {
     <label>Acción<textarea id="rmA" rows="3">${esc(a.accion)}</textarea></label><label>Responsable<input id="rmR" value="${esc(a.responsable)}"></label>
     <label>Fecha compromiso<input type="date" id="rmF" value="${esc(a.fechaCompromiso)}"></label>
     <label>Estatus<select id="rmE">${RM_ESTATUS.map(e => `<option ${e === a.estatus ? 'selected' : ''}>${e}</option>`).join('')}</select></label>
-    <label>Avance / nota<textarea id="rmN" rows="2">${esc(a.nota)}</textarea></label>${nuevo ? '' : '<button class="btn sec" id="rmDel" style="margin-top:8px">Eliminar esta acción</button>'}`,
+    <label>Avance / evidencia de cierre (obligatoria para cerrar)<textarea id="rmN" rows="2">${esc(a.nota)}</textarea></label>${nuevo ? '' : '<button class="btn sec" id="rmDel" style="margin-top:8px">Eliminar esta acción</button>'}`,
     async d => {
       const accion = $('#rmA', d).value.trim(); if (!accion) { toast('Escriba la acción', 'mal'); return false; }
       const e = { id: a.id || uid('acc'), creada: a.creada || Date.now(), campo: $('#rmC', d).value, accion, responsable: $('#rmR', d).value.trim(), fechaCompromiso: $('#rmF', d).value, estatus: $('#rmE', d).value, nota: $('#rmN', d).value.trim() };
+      if (e.estatus === 'Hecha' && e.nota.length < 10) { toast('Para cerrar la acción describa en la nota la evidencia (qué se hizo y dónde está el soporte)', 'mal'); return false; }
+      if (a.cerrada && e.estatus !== 'Hecha') delete e.cerrada;
       if (e.estatus === 'Hecha' && !a.cerrada) e.cerrada = Date.now(); else if (a.cerrada && e.estatus === 'Hecha') e.cerrada = a.cerrada;
-      const l = rmAcciones().filter(x => x.id !== e.id); l.push(e); await cfgSet('acciones_riesgo', l); despues();
+      await dbPut('acciones', e); despues();
     });
-  const del = $('#rmDel'); if (del) del.onclick = async () => { if (!confirm('¿Eliminar esta acción?')) return; await cfgSet('acciones_riesgo', rmAcciones().filter(x => x.id !== a.id)); document.querySelector('.overlay') && document.querySelector('.overlay').remove(); despues(); };
+  const del = $('#rmDel'); if (del) del.onclick = async () => { if (!confirm('¿Eliminar esta acción?')) return; await dbDel('acciones', a.id); document.querySelector('.overlay') && document.querySelector('.overlay').remove(); despues(); };
 }
 function rmPintarAcciones(el, o) {
   const cont = $('#rmAcc', el); if (!cont) return; cont.innerHTML = rmAccionesHTML(o);
@@ -121,8 +133,8 @@ function rmPintarAcciones(el, o) {
     dialogo('Tomar acciones del plan propuesto', '<p class="nota">Marque las que desea dar seguimiento; podrá editar responsable y fecha después.</p>' + lista.map((r, i) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" data-rp="${i}"> <span><b>${esc(r.ambito)}</b> · ${esc(r.accion)}<br><span class="nota">${esc(r.responsable || '')}</span></span></label>`).join(''),
       async d => {
         const sel = lista.filter((r, i) => d.querySelector(`[data-rp="${i}"]`).checked); if (!sel.length) { toast('Marque al menos una', 'mal'); return false; }
-        const l = rmAcciones().slice(); sel.forEach(r => l.push({ id: uid('acc'), creada: Date.now(), campo: r.ambito || '', accion: r.accion, responsable: r.responsable || '', fechaCompromiso: '', estatus: 'Pendiente', nota: '' }));
-        await cfgSet('acciones_riesgo', l); redo();
+        for (const r of sel) await dbPut('acciones', { id: uid('acc'), creada: Date.now(), campo: r.ambito || '', accion: r.accion, responsable: r.responsable || '', fechaCompromiso: '', estatus: 'Pendiente', nota: '' });
+        redo();
       }, 'Agregar');
   };
 }
