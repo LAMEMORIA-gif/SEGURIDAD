@@ -50,12 +50,12 @@ const PLANTILLA_DEF = [
 ];
 
 // ---------- base de datos (IndexedDB) ----------
-const STORES = ['rondines', 'accesos', 'incidencias', 'rol', 'evaluaciones', 'operativo', 'rh', 'config'];
+const STORES = ['rondines', 'accesos', 'incidencias', 'rol', 'evaluaciones', 'operativo', 'rh', 'bitacora', 'config'];
 const DATA = {}; STORES.forEach(s => DATA[s] = []);
 let _db = null;
 function dbOpen() {
   return new Promise((res, rej) => {
-    const rq = indexedDB.open('seguridad_unificado_db', 1);
+    const rq = indexedDB.open('seguridad_unificado_db', 2);
     rq.onupgradeneeded = () => { STORES.forEach(s => { if (!rq.result.objectStoreNames.contains(s)) rq.result.createObjectStore(s, { keyPath: 'id' }); }); };
     rq.onsuccess = () => { _db = rq.result; res(); };
     rq.onerror = () => rej(rq.error);
@@ -577,9 +577,10 @@ function crearRespaldo() {
 async function restaurarRespaldo(resp, reemplazar) {
   for (const s of STORES) {
     if (!resp.datos[s]) continue;
-    if (reemplazar) await dbClear(s);
+    const bit = s === 'bitacora'; // la bitácora nunca se vacía al restaurar: solo se le suman las anotaciones que falten
+    if (reemplazar && !bit) await dbClear(s);
     const existentes = new Set(DATA[s].map(x => x.id));
-    await dbPutMany(s, reemplazar ? resp.datos[s] : resp.datos[s].filter(x => !existentes.has(x.id) && x.id !== 'usuarios'));
+    await dbPutMany(s, reemplazar && !bit ? resp.datos[s] : resp.datos[s].filter(x => !existentes.has(x.id) && x.id !== 'usuarios'));
   }
 }
 
