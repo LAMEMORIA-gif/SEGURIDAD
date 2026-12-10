@@ -40,6 +40,7 @@ const CATALOGO_DEF = [
   { nombre: 'Suicidio', peso: 5 }, { nombre: 'Riñas', peso: 4 }, { nombre: 'IntroAlcohol', peso: 3 },
   { nombre: 'ViolenFam', peso: 4 }, { nombre: 'Robo', peso: 4 }, { nombre: 'Intrusión', peso: 4 },
   { nombre: 'Accidente', peso: 3 }, { nombre: 'Daño a propiedad', peso: 2 }, { nombre: 'Falta al reglamento', peso: 2 },
+  { nombre: 'ConsumDrogasCuarto', peso: 4 }, { nombre: 'ConsumDrogasCampo', peso: 4 },
   { nombre: 'Otro', peso: 1 }
 ];
 const PLANTILLA_DEF = [
@@ -145,6 +146,23 @@ async function migrarHorasLlegadaInc() {
   const log = [];
   for (const r of DATA.incidencias) { const n = LEGADO.corregirLlegada(r.horaRep, r.horaLleg); if (n !== r.horaLleg) { log.push({ id: r.id, num: r.num, rep: r.horaRep, de: r.horaLleg, a: n }); r.horaLlegOriginal = r.horaLleg; r.horaLleg = n; r.horaCorregida = true; await dbPut('incidencias', r); } }
   await cfgSet('inc_horas_log', log); await cfgSet('inc_horas_v', 1);
+}
+
+// Catálogo: «ConsumDrogasCuarto» = detectado en cuartos, baños o galeras; «ConsumDrogasCampo» = detectado en campo, empaque u otras áreas de trabajo.
+// Una sola vez: agrega la categoría nueva al catálogo guardado y pasa a «Campo» las incidencias de consumo de drogas que no ocurrieron en galeras.
+async function migrarDrogasCampo() {
+  if ((cfgGet('drogas_campo_v', 0) | 0) >= 1) return;
+  const cat = getCatalogo().slice();
+  if (!cat.some(x => norm(x.nombre) === norm('ConsumDrogasCampo'))) {
+    const j = cat.findIndex(x => norm(x.nombre) === norm('ConsumDrogasCuarto'));
+    cat.splice(j >= 0 ? j + 1 : cat.length, 0, { nombre: 'ConsumDrogasCampo', peso: (cat[j] || {}).peso || 4 });
+    await cfgSet('catalogo', cat);
+  }
+  const enGaleras = r => norm(r.depto || '') === 'prevision social' || /galera/i.test((r.campo || '') + ' ' + (r.punto || ''));
+  const cambios = DATA.incidencias.filter(r => norm(r.problema || '') === norm('ConsumDrogasCuarto') && !enGaleras(r));
+  for (const r of cambios) await dbPut('incidencias', Object.assign({}, r, { problema: 'ConsumDrogasCampo', problemaOriginal: r.problema, reclasificadoEn: Date.now() }));
+  await cfgSet('drogas_campo_log', cambios.map(r => ({ id: r.id, fSol: r.fSol, campo: r.campo, depto: r.depto })));
+  await cfgSet('drogas_campo_v', 1);
 }
 
 // ---------- usuarios y sesión ----------
@@ -662,6 +680,7 @@ async function arrancar() {
     try { await migrarFechasOperativoLegado(); } catch (e) { console.error('migrarFechasOperativoLegado', e); }
     try { await migrarHorasLlegadaInc(); } catch (e) { console.error('migrarHorasLlegadaInc', e); }
     try { if (typeof rmMigrarAcciones === 'function') await rmMigrarAcciones(); } catch (e) { console.error('rmMigrarAcciones', e); }
+    try { await migrarDrogasCampo(); } catch (e) { console.error('migrarDrogasCampo', e); }
   })();
   CARGA.catch(e => console.error('carga', e));
   if ('serviceWorker' in navigator) {
