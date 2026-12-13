@@ -188,28 +188,44 @@
 
   // ---------- buzón: envíos de las apps de los guardias ----------
   const saltados = () => { try { return JSON.parse(LS.g('buzon_saltados') || '[]'); } catch (e) { return []; } };
+  const logBuzon = () => { try { return JSON.parse(LS.g('buzon_log') || '[]'); } catch (e) { return []; } };
+  const idq = i => /^\d+$/.test(String(i)) ? String(i) : '"' + String(i).replace(/"/g, '') + '"';
   async function recibirBuzon(c) {
-    let total = 0; const omit = new Set(saltados());
+    let total = 0; const omit = new Set(saltados()); ST.buzonErr = ''; ST.buzonRes = '';
     for (let vuelta = 0; vuelta < 30; vuelta++) {
-      const r = await ft(c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=3', { headers: hdr(c) });
-      if (!r.ok) { if (r.status === 404 || r.status === 403) return total; throw new Error('Error al revisar el buzón (' + r.status + ')'); }
-      const filas = (await r.json()).filter(f => !omit.has(f.id)); if (!filas.length) break;
+      // los envíos ya saltados se excluyen en la consulta: antes, 3 envíos atorados al inicio de la fila bloqueaban todos los nuevos
+      let q = c.url + '/rest/v1/buzon?select=id,app,payload&order=id.asc&limit=3';
+      if (omit.size) q += '&id=not.in.(' + [...omit].map(idq).join(',') + ')';
+      const r = await ft(q, { headers: hdr(c) });
+      if (!r.ok) {
+        if (r.status === 404 || r.status === 403 || r.status === 401) { ST.buzonErr = 'No se pudo leer el buzón de los guardias (' + r.status + '): revise en Supabase que la cuenta del ERP tenga permiso de leer y borrar en la tabla buzon'; return total; }
+        throw new Error('Error al revisar el buzón (' + r.status + ')');
+      }
+      const filas = await r.json(); if (!filas.length) break;
       for (const f of filas) {
         let cuenta = null;
         try { cuenta = await importarArchivos([new File([JSON.stringify(f.payload)], f.app + '_nube_' + f.id + '.json', { type: 'application/json' })]); } catch (e) { cuenta = null; }
-        if (!cuenta || (cuenta.error && !(cuenta.rondines + cuenta.accesos + cuenta.incidencias + cuenta.operativo + cuenta.opAct + cuenta.accesosAct + (cuenta.duplicados || 0)))) { omit.add(f.id); LS.s('buzon_saltados', JSON.stringify([...omit])); continue; }
-        const d = await ft(c.url + '/rest/v1/buzon?id=eq.' + f.id, { method: 'DELETE', headers: hdr(c) });
-        if (!d.ok) throw new Error('No se pudo retirar un envío del buzón (' + d.status + ')');
+        const nuevos = cuenta ? (cuenta.rondines + cuenta.accesos + cuenta.incidencias + cuenta.operativo + cuenta.opAct + cuenta.accesosAct + (cuenta.otros || 0) + (cuenta.rhMov || 0) + (cuenta.rhPlantilla || 0) + (cuenta.desempeno || 0)) : 0;
+        if (!cuenta || (cuenta.error && !(nuevos + (cuenta.duplicados || 0)))) { omit.add(f.id); LS.s('buzon_saltados', JSON.stringify([...omit])); const l = logBuzon(); l.unshift({ id: f.id, app: f.app, t: Date.now(), r: 'NO SE PUDO IMPORTAR (formato no reconocido)' }); LS.s('buzon_log', JSON.stringify(l.slice(0, 30))); continue; }
+        const d = await ft(c.url + '/rest/v1/buzon?id=eq.' + idq(f.id), { method: 'DELETE', headers: hdr(c) });
+        if (!d.ok) throw new Error('No se pudo retirar un envío del buzón (' + d.status + '): falta permiso de borrar en la tabla buzon');
+        const res = resumenImport(cuenta); ST.buzonRes += (ST.buzonRes ? ' ' : '') + '[' + f.app + '] ' + res;
+        const l = logBuzon(); l.unshift({ id: f.id, app: f.app, t: Date.now(), r: res }); LS.s('buzon_log', JSON.stringify(l.slice(0, 30)));
         total++;
       }
     }
     return total;
+  }
+  function textoBuzon() {
+    const l = logBuzon().slice(0, 6), sk = saltados().length;
+    return (ST.buzonErr ? '⚠ ' + ST.buzonErr + '\n' : '') + (sk ? '⚠ ' + sk + ' envío(s) de guardias atorados (no se pudieron importar).\n' : '') + (l.length ? 'Últimos envíos de guardias:\n' + l.map(x => '• ' + new Date(x.t).toLocaleString() + ' [' + x.app + '] ' + x.r).join('\n') : 'Aún no ha llegado ningún envío de guardias a este equipo.');
   }
 
   // ---------- ciclo ----------
   function pintaEstado() {
     const el = document.getElementById('nubeEst'); const t = ST.msg + (ST.pend ? ' · ' + ST.pend + ' por subir' : '');
     if (el) { el.textContent = '☁ ' + t; el.style.color = ST.cls === 'mal' ? '#ffb4a8' : ''; }
+    const bz = document.getElementById('nbBuzon'); if (bz) bz.textContent = textoBuzon();
     const c = document.getElementById('nubeEstCard'); if (c) c.textContent = t + (ST.ult ? ' · última sincronización ' + new Date(ST.ult).toLocaleTimeString() : '');
   }
   const listo = () => typeof _db !== 'undefined' && _db && (document.getElementById('quien') || {}).textContent;
@@ -221,10 +237,10 @@
     try {
       const fase = t => { ST.msg = 'Sincronizando… ' + t; pintaEstado(); };
       fase('(entrando)'); await entrar(c); fase('(revisando buzón)'); const g = await recibirBuzon(c); fase('(subiendo cambios)'); const s = await subir(c); fase('(bajando datos)'); const b = await bajar(c); fase('(bajando fotos)'); const fh = await hidratar(c);
-      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) { ST.msg += ' · descargando fotos (' + colaHid().length + ')'; if (ST.hidErr) { ST.msg += ' · ERROR: ' + ST.hidErr; ST.cls = 'mal'; } } { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
+      ST.ult = Date.now(); ST.msg = 'Nube al día'; ST.cls = 'ok'; if (ST.buzonErr) { ST.msg += ' · ' + ST.buzonErr; ST.cls = 'mal'; } if (ST.fotosErr) { ST.msg += ' · fotos pendientes: ' + ST.fotosErr; ST.cls = 'mal'; } else if (colaHid().length) { ST.msg += ' · descargando fotos (' + colaHid().length + ')'; if (ST.hidErr) { ST.msg += ' · ERROR: ' + ST.hidErr; ST.cls = 'mal'; } } { const sk = saltados().length; if (sk) { ST.msg += ' · ' + sk + ' envío(s) de guardias no se pudieron importar'; ST.cls = 'mal'; } }
       if (fh && !g && !b) refrescar(fh);
-      if (g) { toast('Recibidos ' + g + ' envíos de los guardias', 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
-      if (manual) toast('Nube al día' + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
+      if (g) { toast('Recibidos ' + g + ' envío(s) de guardias. ' + (ST.buzonRes || ''), 'ok'); refrescar(g); } else if (b) { ST.nuevos += b; refrescar(b); }
+      if (manual) toast((ST.buzonErr ? 'Atención: ' + ST.buzonErr : 'Nube al día') + (g ? ' · envíos de guardias: ' + g : '') + (s ? ' · subidos ' + s : '') + (b ? ' · recibidos ' + b : ''), 'ok');
     } catch (e) { ST.msg = (e && e.message) || 'Error de sincronización'; ST.cls = 'mal'; token = null; if (manual) toast(ST.msg, 'mal'); }
     ST.ocupado = false; pintaEstado();
     if (colaHid().length && fotosOn() && cfg().on && !ST.cls.includes('mal')) setTimeout(() => sincronizar(false), 1500); // sigue bajando fotos sin esperar 30 s
@@ -261,6 +277,8 @@
       <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button> <button class="btn sec" id="nbReducir">Reducir las fotos ya subidas</button></div>
       <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
+      <p class="nota" id="nbBuzon" style="white-space:pre-line"></p>
+      <div class="barra-acc"><button class="btn sec" id="nbReint">Reintentar envíos atorados de guardias</button></div>
       <p class="nota">Use «Subir todos los datos» una sola vez, en el equipo que tiene la información completa. Los demás equipos la reciben solos. Los usuarios, PIN y ajustes del ERP no se suben.</p>`);
   };
   window.nubeBind = function (el) {
@@ -271,6 +289,7 @@
     g('#nbReducir').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se volverán a comprimir (1280 px) las fotos que ya están en la nube y se reemplazarán por la versión más ligera, para ahorrar espacio. Debe hacerse en el equipo que tiene las fotos originales. Puede tardar; use Wi-Fi. ¿Continuar?')) return; const b = g('#nbReducir'); b.disabled = true; try { const r = await reducirFotos((i, n) => { b.textContent = 'Reduciendo… ' + i + ' de ' + n; }); if (r) toast('Se redujeron ' + r.hechas + ' fotos; ahorro ≈ ' + r.ahorro.toFixed(0) + ' MB', 'ok'); } catch (e) { toast(e.message, 'mal'); } b.disabled = false; b.textContent = 'Reducir las fotos ya subidas'; };
     g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
     g('#nbAhora').onclick = () => sincronizar(true);
+    g('#nbReint').onclick = () => { LS.d('buzon_saltados'); toast('Se reintentarán los envíos atorados', 'ok'); sincronizar(true); };
     g('#nbTodo').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube todos los datos de este equipo (sin fotos). ¿Continuar?')) return; const n = await subirTodo(); toast('Se enviaron ' + n + ' registros', 'ok'); };
   };
 
