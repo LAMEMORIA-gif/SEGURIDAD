@@ -218,7 +218,7 @@
   }
   function textoBuzon() {
     const l = logBuzon().slice(0, 6), sk = saltados().length;
-    return (ST.buzonErr ? '⚠ ' + ST.buzonErr + '\n' : '') + (sk ? '⚠ ' + sk + ' envío(s) de guardias atorados (no se pudieron importar).\n' : '') + (l.length ? 'Últimos envíos de guardias:\n' + l.map(x => '• ' + new Date(x.t).toLocaleString() + ' [' + x.app + '] ' + x.r).join('\n') : 'Aún no ha llegado ningún envío de guardias a este equipo.');
+    return (ST.buzonErr ? '⚠ ' + ST.buzonErr + '\n' : '') + (sk ? '⚠ ' + sk + ' envío(s) de guardias atorados (no se pudieron importar).\n' : (ST.buzonErr ? '' : '✅ Envíos atorados: 0\n')) + (l.length ? 'Historial de envíos ya recibidos en este equipo:\n' + l.map(x => '• ' + new Date(x.t).toLocaleString() + ' [' + x.app + '] ' + x.r).join('\n') : 'Aún no ha llegado ningún envío de guardias a este equipo.');
   }
 
   // ---------- ciclo ----------
@@ -226,6 +226,7 @@
     const el = document.getElementById('nubeEst'); const t = ST.msg + (ST.pend ? ' · ' + ST.pend + ' por subir' : '');
     if (el) { el.textContent = '☁ ' + t; el.style.color = ST.cls === 'mal' ? '#ffb4a8' : ''; }
     const bz = document.getElementById('nbBuzon'); if (bz) bz.textContent = textoBuzon();
+    const re = document.getElementById('nbReint'); if (re) re.style.display = saltados().length ? '' : 'none';
     const c = document.getElementById('nubeEstCard'); if (c) c.textContent = t + (ST.ult ? ' · última sincronización ' + new Date(ST.ult).toLocaleTimeString() : '');
   }
   const listo = () => typeof _db !== 'undefined' && _db && (document.getElementById('quien') || {}).textContent;
