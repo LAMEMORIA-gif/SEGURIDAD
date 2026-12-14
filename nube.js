@@ -148,7 +148,11 @@
 
   // ---------- bajar ----------
   async function bajar(c) {
-    let cur = null; try { cur = JSON.parse(LS.g('desde') || 'null'); } catch (e) { }
+    // Una vez (o al pedirlo) se revisa toda la nube; después se vuelven a leer los últimos 10 minutos, por si un
+    // equipo terminó de subir con una hora anterior a la última que ya se había leído.
+    const completa = LS.g('rep') !== '1', enNube = new Set();
+    let cur = null; try { if (!completa) cur = JSON.parse(LS.g('desde') || 'null'); } catch (e) { }
+    if (cur && !isNaN(Date.parse(cur.t))) cur = { t: new Date(Date.parse(cur.t) - 600000).toISOString(), s: '', i: '' };
     let total = 0;
     for (; ;) {
       let q = c.url + '/rest/v1/registros?select=store,id,data,borrado,actualizado&order=actualizado.asc,store.asc,id.asc&limit=500';
@@ -157,10 +161,16 @@
       if (!r.ok) throw new Error(r.status === 404 ? 'Falta crear la tabla en Supabase (Paso 1)' : 'Error al bajar (' + r.status + ')');
       const rows = await r.json(); if (!rows.length) break; ST.msg = 'Sincronizando… (bajando datos: ' + (total + rows.length) + ')'; pintaEstado();
       const pend = cola(), porStore = {};
-      rows.forEach(x => { if (SYNC.includes(x.store) && !pend[x.store + '|' + x.id]) (porStore[x.store] = porStore[x.store] || []).push(x); });
+      rows.forEach(x => { enNube.add(x.store + '|' + x.id); if (SYNC.includes(x.store) && !pend[x.store + '|' + x.id]) (porStore[x.store] = porStore[x.store] || []).push(x); });
       for (const s of Object.keys(porStore)) total += await aplicar(s, porStore[s]);
       const u = rows[rows.length - 1]; cur = { t: u.actualizado, s: u.store, i: u.id }; LS.s('desde', JSON.stringify(cur));
       if (rows.length < 500) break;
+    }
+    if (completa) { // lo que este equipo tiene y nunca llegó a la nube (los borrados sí constan allá, no se reviven)
+      const q = cola(); let faltan = 0;
+      ['rondines', 'accesos', 'incidencias'].forEach(s => (DATA[s] || []).forEach(o => { const k = s + '|' + (o && o.id); if (o && o.id && !enNube.has(k) && !q[k]) { q[k] = 'p'; faltan++; } }));
+      if (faltan) { guardaCola(q); await subir(c); }
+      LS.s('rep', '1');
     }
     return total;
   }
@@ -275,7 +285,7 @@
       <label>Contraseña</label><input id="nbPass" type="password" value="${esc(c.pass)}" autocomplete="new-password">
       <p><label><input type="checkbox" id="nbOn" ${c.on ? 'checked' : ''}> Sincronizar con la nube</label></p>
       <p><label><input type="checkbox" id="nbFotos" ${fotosOn() ? 'checked' : ''}> Subir y descargar las fotos (evidencias) — recomendado</label></p>
-      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button> <button class="btn sec" id="nbReducir">Reducir las fotos ya subidas</button></div>
+      <div class="barra-acc"><button class="btn" id="nbGuardar">Guardar y probar</button> <button class="btn sec" id="nbAhora">Sincronizar ahora</button> <button class="btn sec" id="nbRevisar">Revisar todo de nuevo</button> <button class="btn sec" id="nbTodo">Subir todos los datos de este equipo</button> <button class="btn sec" id="nbFotosTodas">Subir las fotos de este equipo</button> <button class="btn sec" id="nbReducir">Reducir las fotos ya subidas</button></div>
       <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
       <p class="nota" id="nbBuzon" style="white-space:pre-line"></p>
@@ -290,6 +300,7 @@
     g('#nbReducir').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se volverán a comprimir (1280 px) las fotos que ya están en la nube y se reemplazarán por la versión más ligera, para ahorrar espacio. Debe hacerse en el equipo que tiene las fotos originales. Puede tardar; use Wi-Fi. ¿Continuar?')) return; const b = g('#nbReducir'); b.disabled = true; try { const r = await reducirFotos((i, n) => { b.textContent = 'Reduciendo… ' + i + ' de ' + n; }); if (r) toast('Se redujeron ' + r.hechas + ' fotos; ahorro ≈ ' + r.ahorro.toFixed(0) + ' MB', 'ok'); } catch (e) { toast(e.message, 'mal'); } b.disabled = false; b.textContent = 'Reducir las fotos ya subidas'; };
     g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
     g('#nbAhora').onclick = () => sincronizar(true);
+    g('#nbRevisar').onclick = () => { LS.d('rep'); toast('Comparando este equipo con la nube…', 'ok'); sincronizar(true); };
     g('#nbReint').onclick = () => { LS.d('buzon_saltados'); toast('Se reintentarán los envíos atorados', 'ok'); sincronizar(true); };
     g('#nbTodo').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube todos los datos de este equipo (sin fotos). ¿Continuar?')) return; const n = await subirTodo(); toast('Se enviaron ' + n + ' registros', 'ok'); };
   };
