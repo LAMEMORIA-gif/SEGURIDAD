@@ -462,8 +462,8 @@ async function importarArchivos(files) {
   const mapAcc = new Map(DATA.accesos.map(x => [x.id, x]));
   // un acceso ya importado solo se completa (p. ej. cuando después se registra la hora de salida); nunca se sobrescribe con datos más viejos
   const completarAcceso = (base, inc) => {
-    if (!base || base.editadoEn) return null; const vacio = v => v == null || v === ''; const m = { ...base }; let cambio = false;
-    Object.keys(inc).forEach(c => { if (c !== 'id' && vacio(base[c]) && !vacio(inc[c])) { m[c] = inc[c]; cambio = true; } });
+    if (!base || (base.editadoEn && !base.camposEditados)) return null; const fijos = new Set(base.camposEditados || []); const vacio = v => v == null || v === ''; const m = { ...base }; let cambio = false;
+    Object.keys(inc).forEach(c => { if (c !== 'id' && !fijos.has(c) && vacio(base[c]) && !vacio(inc[c])) { m[c] = inc[c]; cambio = true; } });
     return cambio ? m : null;
   };
   const vistos = { operativo: new Set(), rondines: new Set(DATA.rondines.map(x => x.id)), accesos: new Set(DATA.accesos.map(x => x.id)), incidencias: new Set(DATA.incidencias.map(x => x.id)) };

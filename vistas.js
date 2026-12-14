@@ -122,6 +122,46 @@ registrarVista({
   }
 });
 
+// ---------- editar un registro de acceso ya capturado ----------
+const colEditarAcc = () => ({ t: '', h: 1, f: a => puedeEditar() ? `<button class="mini" data-edacc="${esc(a.id)}">Editar</button>` : '' });
+const aLocalFH = ts => ts ? isoDia(ts) + 'T' + pad(new Date(ts).getHours()) + ':' + pad(new Date(ts).getMinutes()) : '';
+const ACC_TIPOS = ['Visitante', 'Proveedor', 'Contratista', 'Otro'];
+function editarAcceso(reg) {
+  if (!reg || !puedeEditar()) return;
+  const txt = (id, t, extra) => `<label>${t}<input id="${id}" ${extra || ''}></label>`;
+  const dlg = dialogo('Editar registro de acceso', `
+    <div class="fila2">${txt('aIn', 'Ingreso', 'type="datetime-local"')}${txt('aOut', 'Salida (vacío si sigue dentro)', 'type="datetime-local"')}</div>
+    ${txt('aNom', 'Nombre')}
+    <div class="fila2"><label>Tipo<select id="aTipo"></select></label><label>Campo<select id="aCampo">${nombresCampos().map(c => `<option>${esc(c)}</option>`).join('')}</select></label></div>
+    <div class="fila2">${txt('aEmp', 'Empresa')}${txt('aPla', 'Placas')}</div>
+    <div class="fila2"><label>Motivo<select id="aMot"></select></label>${txt('aArea', 'Área o persona visitada')}</div>
+    <div class="fila2">${txt('aGaf', 'N° de gafete')}${txt('aAco', 'Acompañantes', 'type="number" min="0"')}</div>
+    <label>Nota<textarea id="aNota" rows="2"></textarea></label>
+    <label>Motivo de la corrección (obligatorio)<input id="aPorque" placeholder="Ej. el guardia no marcó la salida"></label>`,
+    async d => {
+      const v = id => $('#' + id, d).value.trim();
+      const porque = v('aPorque'); if (!porque) { toast('Escriba el motivo de la corrección', 'mal'); return false; }
+      if (!v('aNom') || !v('aIn')) { toast('El nombre y el ingreso son obligatorios', 'mal'); return false; }
+      const nuevo = { ...reg }, tocados = new Set(reg.camposEditados || []);
+      const pon = (campo, id, conv) => { if (v(id) === ini[id]) return; nuevo[campo] = conv ? conv(v(id)) : v(id); tocados.add(campo); };
+      const fh = x => x ? new Date(x).getTime() : null;
+      pon('horaIngreso', 'aIn', fh); pon('horaSalida', 'aOut', fh); pon('nombre', 'aNom'); pon('tipoPersona', 'aTipo'); pon('campo', 'aCampo');
+      pon('empresaProcedencia', 'aEmp'); pon('placas', 'aPla'); pon('motivoVisita', 'aMot'); pon('areaVisita', 'aArea'); pon('gafeteNum', 'aGaf'); pon('numAcompanantes', 'aAco', x => +x || 0); pon('nota', 'aNota');
+      if (nuevo.horaSalida && nuevo.horaSalida < nuevo.horaIngreso) { toast('La salida no puede ser antes del ingreso', 'mal'); return false; }
+      if (!Object.keys(ini).some(id => v(id) !== ini[id])) { toast('No cambió ningún dato'); return false; }
+      await dbPut('accesos', { ...nuevo, camposEditados: [...tocados], motivoEdicion: porque, editadoPor: SESION.nombre, editadoEn: Date.now() });
+      toast('Registro actualizado'); renderApp();
+    }, 'Guardar cambios');
+  const opciones = (id, lista, actual) => { const s = $('#' + id, dlg); s.innerHTML = '<option value="">—</option>' + [...new Set(lista.filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join(''); setSel(s, actual); };
+  opciones('aTipo', ACC_TIPOS, reg.tipoPersona);
+  opciones('aMot', ['Entrega de material', 'Mantenimiento', 'Reunión', 'Transporte de personal regional', 'Facturación', 'Rezaga', 'Trámite de ficha', 'Cajeros', 'Recorrido Guardia Civil Estatal', 'Recorrido Policía Municipal', 'Otro'], reg.motivoVisita);
+  const val = { aIn: aLocalFH(reg.horaIngreso), aOut: aLocalFH(reg.horaSalida), aNom: reg.nombre, aEmp: reg.empresaProcedencia, aPla: reg.placas, aArea: reg.areaVisita, aGaf: reg.gafeteNum, aAco: reg.numAcompanantes, aNota: reg.nota };
+  Object.keys(val).forEach(id => $('#' + id, dlg).value = val[id] ?? '');
+  setSel($('#aCampo', dlg), normCampo(reg.campo));
+  const ini = {}; ['aIn', 'aOut', 'aNom', 'aTipo', 'aCampo', 'aEmp', 'aPla', 'aMot', 'aArea', 'aGaf', 'aAco', 'aNota'].forEach(id => ini[id] = $('#' + id, dlg).value.trim());
+  if (reg.motivoEdicion) $('.modal-c', dlg).insertAdjacentHTML('afterbegin', `<div class="nota">Última corrección: ${esc(reg.editadoPor || '')} · ${fmtFH(reg.editadoEn)} · ${esc(reg.motivoEdicion)}</div>`);
+}
+
 // ============ CONTROL DE ACCESO ============
 registrarVista({
   id: 'accesos', titulo: 'Control de acceso', icono: '🚪', grupo: 'Seguridad', render(el) {
@@ -135,11 +175,12 @@ registrarVista({
       kpi(ac.filter(a => a.qrVerificado).length, 'Ingresos con QR', '', pct(ac.filter(a => a.qrVerificado).length, ac.length) + ' % del periodo') + '</div>';
     h += (typeof cardInvitacionesQR === 'function' ? cardInvitacionesQR() : qrCargarScripts());
     h += cardInocuidad();
-    if (dentro.length) h += card('Actualmente dentro (sin salida)', tabla([{ t: 'Ingreso', f: a => fmtFH(a.horaIngreso) }, { t: 'Nombre', f: a => a.nombre }, { t: 'ID', h: 1, f: fotoID }, { t: 'Campo', f: a => normCampo(a.campo) }, { t: 'Motivo', f: a => a.motivoVisita || '—' }, { t: 'Visita a', f: a => a.areaVisita || '—' }, { t: 'Lleva', h: 1, f: a => pill(tiempoDentroH(a).toFixed(1) + ' h', accesoExcedido(a) ? 'mal' : 'ok') }], dentro.sort((a, b) => a.horaIngreso - b.horaIngreso)));
+    if (dentro.length) h += card('Actualmente dentro (sin salida)', tabla([{ t: 'Ingreso', f: a => fmtFH(a.horaIngreso) }, { t: 'Nombre', f: a => a.nombre }, { t: 'ID', h: 1, f: fotoID }, { t: 'Campo', f: a => normCampo(a.campo) }, { t: 'Motivo', f: a => a.motivoVisita || '—' }, { t: 'Visita a', f: a => a.areaVisita || '—' }, { t: 'Lleva', h: 1, f: a => pill(tiempoDentroH(a).toFixed(1) + ' h', accesoExcedido(a) ? 'mal' : 'ok') }, colEditarAcc()], dentro.sort((a, b) => a.horaIngreso - b.horaIngreso)));
     h += '<div class="grid2">' + card('Accesos por campo', barras(groupCount(ac, a => normCampo(a.campo)), { color: COL.azul })) + card('Motivos de visita', barras(groupCount(ac, a => a.motivoVisita), { color: COL.naranja })) +
       card('Tipo de visitante', barras(groupCount(ac, a => a.tipoPersona), { color: COL.verde })) + card('Área / persona visitada', barras(groupCount(ac, a => a.areaVisita), { color: COL.gris })) + '</div>';
-    h += card('Bitácora de accesos', tabla([{ t: 'Ingreso', f: a => fmtFH(a.horaIngreso) }, { t: 'Salida', f: a => a.horaSalida ? fmtFH(a.horaSalida) : '—' }, { t: 'Nombre', f: a => a.nombre }, { t: 'ID', h: 1, f: fotoID }, { t: 'Tipo', f: a => a.tipoPersona || '—' }, { t: 'Empresa', f: a => a.empresaProcedencia || '—' }, { t: 'Placas', f: a => a.placas || '—' }, { t: 'Campo', f: a => normCampo(a.campo) }, { t: 'Motivo', f: a => a.motivoVisita || '—' }, { t: 'Confirmó', f: a => a.guardiaConfirma || '—' }], ac));
+    h += card('Bitácora de accesos', tabla([{ t: 'Ingreso', f: a => fmtFH(a.horaIngreso) }, { t: 'Salida', f: a => a.horaSalida ? fmtFH(a.horaSalida) : '—' }, { t: 'Nombre', f: a => a.nombre }, { t: 'ID', h: 1, f: fotoID }, { t: 'Tipo', f: a => a.tipoPersona || '—' }, { t: 'Empresa', f: a => a.empresaProcedencia || '—' }, { t: 'Placas', f: a => a.placas || '—' }, { t: 'Campo', f: a => normCampo(a.campo) }, { t: 'Motivo', f: a => a.motivoVisita || '—' }, { t: 'Confirmó', f: a => (a.guardiaConfirma || '—') + (a.editadoEn ? ' · ✏️ corregido' : '') }, colEditarAcc()], ac));
     el.innerHTML = h; bindInocuidad(el); if (typeof bindInvitacionesQR === 'function') bindInvitacionesQR(el);
+    $$('[data-edacc]', el).forEach(b => b.onclick = () => editarAcceso(DATA.accesos.find(x => String(x.id) === b.dataset.edacc)));
   }
 });
 
