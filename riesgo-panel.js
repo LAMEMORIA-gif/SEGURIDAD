@@ -230,7 +230,7 @@ function rpEval(o) {
 }
 
 // ---------- gráficas SVG ----------
-const RP_COL = ['#a9ccff', '#ffb45e', '#4cd07a', '#ff8fb8', '#d68cff', '#ff7a70', '#5fe0d6', '#c3d3f5'];
+const RP_COL = ['#5fd4c8', '#e0a458', '#4cd07a', '#ff8fb8', '#d68cff', '#ff7a70', '#5fe0d6', '#b4bfcc'];
 function rpPareto(cats) {
   if (!cats.length) return '<div class="vacio">Sin datos</div>';
   const W = 640, H = 300, L = 40, R = 40, T = 12, B = 96, n = cats.length, mx = Math.max(...cats.map(c => c.puntos)) || 1, bw = (W - L - R) / n;

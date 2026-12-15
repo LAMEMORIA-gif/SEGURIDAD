@@ -1,7 +1,7 @@
 /* Seguridad La Memoria — vistas: resumen, rondines, accesos, incidencias, RH, desempeño, control operativo, datos, configuración */
 'use strict';
 
-const COL = { azul: '#a9ccff', naranja: '#f0a35e', verde: '#34a853', rojo: '#e5534b', amarillo: '#d9a520', gris: '#c3d3f5' };
+const COL = { azul: '#5fd4c8', naranja: '#e0a458', verde: '#34a853', rojo: '#e5534b', amarillo: '#d9a520', gris: '#b4bfcc' };
 function tabla(cols, rows, opc) {
   opc = opc || {}; const max = opc.max || MAX_FILAS;
   if (!rows.length) return '<div class="vacio">Sin registros en este periodo</div>';
