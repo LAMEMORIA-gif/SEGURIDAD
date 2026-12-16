@@ -600,7 +600,7 @@ function htmlSemanasOperativo(so) {
 function htmlEnvios(env) {
   const cel = (a, x) => { if (a.k === 'operativo' && OP_SIN_CONTROL.includes(x.campo)) return '<span class="nota">no aplica</span>'; if (x.d == null) return a.info ? '<span class="nota">sin registros</span>' : '<span class="pill mal">nunca</span>'; const cl = x.d <= a.lim[0] ? 'ok' : x.d <= a.lim[1] ? 'warn' : 'mal'; return '<span class="pill ' + (a.info && cl === 'mal' ? 'warn' : cl) + '">' + hace(x.d) + '</span>'; };
   const campos = nombresCampos();
-  return '<div class="tabla-w sinmax"><table class="tabla op-desg"><thead><tr><th>App del guardia</th><th>Última importación</th>' + campos.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
+  return '<div class="tabla-w ' + (porCampo ? 'v5' : 'sinmax') + '"><table class="tabla op-desg"><thead><tr><th>App del guardia</th><th>Última importación</th>' + campos.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr></thead><tbody>' +
     env.map(a => '<tr><td>' + a.n + '</td><td>' + (a.imp ? fmtFecha(a.imp) + ' · ' + hace(diasDesde(a.imp)) : '<span class="nota">—</span>') + '</td>' + a.campos.map(x => '<td>' + cel(a, x) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' +
     '<p class="nota">Cada casilla indica el registro más reciente que ha llegado de ese campo. Rojo: rondines o accesos con más de 4 días sin datos, o control operativo con más de 2 semanas. En incidencias, que no haya registros puede ser normal (no hubo incidentes).</p>';
 }
@@ -609,7 +609,7 @@ function opDesgloseHTML(regs, porCampo) {
   const sumar = l => { const v = {}; l.forEach(x => { const r = opRaw(x); Object.keys(OP_ETQ).forEach(k => v[k] = (v[k] || 0) + (+r[k] || 0)); }); return v; };
   const tot = sumar(regs), pc = Object.fromEntries(cols.map(c => [c, sumar(regs.filter(x => x.campo === c))]));
   const nombre = f => f.startsWith('P:') ? OP_PARES.find(q => q[0] === f.slice(2))[2] + ' <span class="nota">(real / prog.)</span>' : esc(OP_ETQ[f]);
-  return '<div class="tabla-w sinmax"><table class="tabla op-desg"><thead><tr><th>Indicador</th>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') + '<th>' + (cols.length ? 'Total' : 'Valor') + '</th></tr></thead><tbody>' +
+  return '<div class="tabla-w ' + (porCampo ? 'v5' : 'sinmax') + '"><table class="tabla op-desg"><thead><tr><th>Indicador</th>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') + '<th>' + (cols.length ? 'Total' : 'Valor') + '</th></tr></thead><tbody>' +
     OP_FILAS.map(g => '<tr class="op-grupo"><td colspan="' + (cols.length + 2) + '">' + esc(g[0]) + '</td></tr>' + g[1].map(f => '<tr><td>' + nombre(f) + '</td>' + cols.map(c => '<td>' + opCelda(pc[c], f) + '</td>').join('') + '<td>' + opCelda(tot, f) + '</td></tr>').join('')).join('') + '</tbody></table></div>';
 }
 registrarVista({
