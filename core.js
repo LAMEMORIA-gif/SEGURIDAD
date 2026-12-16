@@ -594,26 +594,28 @@ function crearRespaldo() {
 }
 // Respaldo armado por partes (registro por registro) para no crear un texto gigante en memoria: en el celular, con muchas fotos, eso lo hacía fallar
 async function descargarRespaldo(ligero) {
-  const partes = ['{"_unificado":1,"version":1,"fecha":' + Date.now() + ',"datos":{']; let n = 0;
+  // Los pedazos de texto se pasan a Blob cada pocos MB: el Blob vive fuera de la memoria de la página, así que el celular no se queda sin memoria
+  const bl = []; let buf = '', n = 0;
+  const vaciar = async (f) => { if (buf.length > (f ? 0 : 3e6)) { bl.push(new Blob([buf])); buf = ''; await new Promise(r => setTimeout(r, 0)); } };
   const rep = ligero ? (k, v) => typeof v === 'string' && v.startsWith('data:') && v.length > 200 ? 'data:omitido' : v : undefined;
   try {
+    buf = '{"_unificado":1,"version":1,"fecha":' + Date.now() + ',"datos":{';
     for (let i = 0; i < STORES.length; i++) {
-      const lista = DATA[STORES[i]] || [], ini = i ? ',' : '';
-      partes.push(ini + JSON.stringify(STORES[i]) + ':[');
-      for (let j = 0; j < lista.length; j++) { partes.push((j ? ',' : '') + JSON.stringify(lista[j], rep)); if (++n % 200 === 0) await new Promise(r => setTimeout(r, 0)); }
-      partes.push(']');
+      const lista = DATA[STORES[i]] || [];
+      buf += (i ? ',' : '') + JSON.stringify(STORES[i]) + ':[';
+      for (let j = 0; j < lista.length; j++) { buf += (j ? ',' : '') + JSON.stringify(lista[j], rep); n++; await vaciar(); }
+      buf += ']';
     }
-    partes.push('}}');
+    buf += '}}'; await vaciar(true);
     const nombre = (ligero ? 'respaldo_ligero_' : 'respaldo_seguridad_') + isoDia(Date.now()) + '.json';
-    const blob = new Blob(partes, { type: 'application/json' });
-    // en el celular se prefiere el menú de compartir/guardar (Drive, WhatsApp, Archivos); si no existe, descarga normal
+    const blob = new Blob(bl, { type: 'application/json' }), mb = Math.round(blob.size / 1048576 * 10) / 10;
     const f = new File([blob], nombre, { type: 'application/json' });
     if (/Android|iPhone|iPad/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [f] })) {
-      try { await navigator.share({ files: [f], title: nombre }); toast('Respaldo listo (' + Math.round(blob.size / 1048576 * 10) / 10 + ' MB)', 'ok'); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.share({ files: [f], title: nombre }); toast('Respaldo listo (' + mb + ' MB)', 'ok'); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
-    toast('Respaldo descargado (' + Math.round(blob.size / 1048576 * 10) / 10 + ' MB)' + (ligero ? ', sin fotos' : ''), 'ok');
+    toast('Respaldo descargado (' + mb + ' MB)' + (ligero ? ', sin fotos' : ''), 'ok');
   } catch (e) { toast('No se pudo crear el respaldo completo: ' + (e.message || e) + (ligero ? '' : '. Use el respaldo ligero (sin fotos).'), 'error'); }
 }
 async function restaurarRespaldo(resp, reemplazar) {
