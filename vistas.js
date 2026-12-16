@@ -711,8 +711,8 @@ registrarVista({
     };
     $('#elegir', el).onclick = () => $('#fArch', el).click(); $('#fArch', el).onchange = e => procesa(e.target.files);
     const dz = $('#drop', el); dz.ondragover = e => { e.preventDefault(); dz.classList.add('sobre'); }; dz.ondragleave = () => dz.classList.remove('sobre'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('sobre'); procesa(e.dataTransfer.files); };
-    $('#resp', el).onclick = () => { descargar('respaldo_seguridad_' + isoDia(Date.now()) + '.json', JSON.stringify(crearRespaldo())); };
-    $('#respL', el).onclick = () => { descargar('respaldo_ligero_' + isoDia(Date.now()) + '.json', JSON.stringify(crearRespaldo(), (k, v) => typeof v === 'string' && v.startsWith('data:') && v.length > 200 ? 'data:omitido' : v)); toast('Respaldo ligero descargado (sin fotos)', 'ok'); };
+    $('#resp', el).onclick = () => { toast('Preparando el respaldo… puede tardar si hay muchas fotos', 'ok'); descargarRespaldo(false); };
+    $('#respL', el).onclick = () => { toast('Preparando el respaldo ligero…', 'ok'); descargarRespaldo(true); };
     if (esAdmin()) {
       $('#rest', el).onclick = () => $('#fRest', el).click();
       $('#fRest', el).onchange = async e => { try { const r = JSON.parse(await e.target.files[0].text()); if (!r._unificado) throw 0; if (!confirm('Esto reemplaza TODOS los datos actuales por los del respaldo. ¿Continuar?')) return; await restaurarRespaldo(r, true); toast('Respaldo restaurado'); renderApp(); } catch (x) { toast('El archivo no es un respaldo válido', 'mal'); } };
