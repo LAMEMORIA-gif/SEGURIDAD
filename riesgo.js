@@ -107,13 +107,21 @@ registrarVista({
     hh += '</div>';
     el.innerHTML = hh;
     rmBind(el, o); conBind(el, o); velBind(el);
+    // pantalla limpia: cada tarjeta de las pestañas se pliega en una barra que se despliega al tocarla
+    $$('.rp-sec section.card', el).filter(c => !c.parentElement.closest('.card') && !c.closest('.grid2')).forEach(c => {
+      const h = c.querySelector(':scope > h3'); if (!h) return;
+      const d = document.createElement('details'); d.className = 'plan-acc';
+      const sm = document.createElement('summary'); sm.innerHTML = h.innerHTML; h.remove();
+      const cu = document.createElement('div'); cu.className = 'plan-cuerpo'; while (c.firstChild) cu.appendChild(c.firstChild);
+      d.append(sm, cu); c.replaceWith(d);
+    });
     $('#rAct', el).onclick = () => { RP_TAB = 'tcon'; const b = $('#conAct', el); if (b) b.click(); };
     $$('.tabs [data-t]', el).forEach(b => b.onclick = () => { RP_TAB = b.dataset.t; $$('.tabs [data-t]', el).forEach(x => x.setAttribute('aria-selected', x === b)); $$('.rp-sec', el).forEach(x => x.hidden = x.id !== RP_TAB); });
     const bc = $('#rpApCsv', el); if (bc) bc.onclick = () => { const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; const fl = [['Fecha', 'Campo', 'Incidencia', 'Autoridad', 'Resultado', 'Estatus']].concat(o.apoyo.lista.map(filaApoyo).map(x => [fmtFecha(x.fecha), x.campo, x.problema, x.autoridad, x.resultado, x.estatus])); descargar('apoyo_policial_' + isoDia(Date.now()) + '.csv', '﻿' + fl.map(f => f.map(q).join(',')).join('\r\n'), 'text/csv;charset=utf-8'); };
-    $('#rPrint', el).onclick = () => window.print();
+    $('#rPrint', el).onclick = () => { $$('details.plan-acc', el).forEach(x => x.open = true); window.print(); };
     $('#rHtml', el).onclick = async () => {
       let css = ''; try { css = await (await fetch('app.css')).text(); } catch (e) { }
-      descargar('Analisis_de_Riesgo_' + isoDia(Date.now()) + '.html', `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Análisis de riesgo</title><style>${css}body{display:block;background:#fff;color:#111}</style></head><body class="informe-solo"><div style="max-width:1000px;margin:0 auto;padding:20px">${$('#informe').innerHTML}</div></body></html>`, 'text/html');
+      descargar('Analisis_de_Riesgo_' + isoDia(Date.now()) + '.html', `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Análisis de riesgo</title><style>${css}body{display:block;background:#fff;color:#111}</style></head><body class="informe-solo"><div style="max-width:1000px;margin:0 auto;padding:20px">${$('#informe').innerHTML.replace(/<details class="plan-acc"/g, '<details open class="plan-acc"')}</div></body></html>`, 'text/html');
     };
   }
 });
