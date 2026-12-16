@@ -143,6 +143,7 @@ registrarVista({
     } catch (e) { el.innerHTML = card('Diagnóstico', '<p class="nota">No se pudo calcular el diagnóstico: ' + esc(e.message) + '</p>'); return; }
     el.innerHTML = `<div class="barra-acc"><button class="btn" id="dgPrint">Imprimir / guardar PDF</button><button class="btn sec" id="dgHtml">Descargar para imprimir</button><button class="btn sec" id="dgAct">🔄 Actualizar</button></div><p class="nota">Se calcula solo con los datos que tiene el ERP ahora (todo el periodo, sin importar el filtro). Después de importar o sincronizar datos nuevos, abra esta pantalla otra vez o toque Actualizar. Los datos y el diagnóstico son los mismos en todos los equipos que estén sincronizados.</p><div id="dgInf">${dgHTML(o, c, g, cam)}</div>`;
     const doc = async () => { let css = ''; try { css = await (await fetch('app.css')).text(); } catch (e) { } return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>Diagnóstico de seguridad</title><style>${css}body{display:block;background:#fff;color:#111}</style></head><body class="informe-solo"><div style="max-width:1000px;margin:0 auto;padding:20px">${$('#dgInf', el).innerHTML}</div></body></html>`; };
+    plegarTarjetas(el, 'section.card');
     $('#dgAct', el).onclick = () => { const v = VIEWS.find(x => x.id === 'diagnostico'); v.render(el); toast('Diagnóstico actualizado', 'ok'); };
     $('#dgHtml', el).onclick = async () => descargar('Diagnostico_' + isoDia(Date.now()) + '.html', await doc(), 'text/html');
     $('#dgPrint', el).onclick = async () => {

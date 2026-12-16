@@ -718,3 +718,14 @@ function entrarApp() {
   const h = location.hash.replace('#', ''); if (VIEWS.find(v => v.id === h && !v.oculta)) VISTA_ACTUAL = h; else VISTA_ACTUAL = 'riesgo';
   renderApp();
 }
+
+// Pantalla limpia: cada tarjeta con título se pliega en una barra que se despliega al tocarla (los nodos se mueven, así conservan sus eventos)
+function plegarTarjetas(el, sel) {
+  $$(sel || 'section.card', el).filter(c => !c.parentElement.closest('.card, details') && !c.closest('.grid2')).forEach(c => {
+    const h = c.querySelector(':scope > h3'); if (!h) return;
+    const d = document.createElement('details'); d.className = 'plan-acc';
+    const sm = document.createElement('summary'); sm.innerHTML = h.innerHTML; h.remove();
+    const cu = document.createElement('div'); cu.className = 'plan-cuerpo'; while (c.firstChild) cu.appendChild(c.firstChild);
+    d.append(sm, cu); c.replaceWith(d);
+  });
+}
