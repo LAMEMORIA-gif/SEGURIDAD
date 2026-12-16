@@ -195,6 +195,30 @@
     });
     return L.join('\n');
   }
+  // Corrige el control operativo de ESTE equipo tomando la nube como referencia: lo que solo existe aquí y repite un campo/semana
+  // que la nube ya tiene (doble conteo) se quita; lo que solo existe aquí y no repite nada se sube.
+  async function repararOperativo() {
+    const c = cfg(); if (!c.on) throw new Error('Primero encienda la nube y guarde');
+    await entrar(c);
+    const nube = new Map(); let off = 0;
+    for (; ;) {
+      const r = await ft(c.url + '/rest/v1/registros?select=id,data&store=eq.operativo&borrado=eq.false&order=id.asc&limit=500&offset=' + off, { headers: hdr(c) });
+      if (!r.ok) throw new Error('No se pudo leer la nube (' + r.status + ')');
+      const rows = await r.json(); rows.forEach(x => nube.set(x.id, x.data || {})); off += rows.length; if (rows.length < 500) break;
+    }
+    const claves = new Set([...nube.values()].map(d => d.campo + '|' + d.fecha)), q = cola();
+    const quitar = [], subir_ = []; let protegidos = 0;
+    (DATA.operativo || []).forEach(o => {
+      if (!o || !o.id || nube.has(o.id) || q['operativo|' + o.id]) return;
+      if (claves.has(o.campo + '|' + o.fecha)) { if (o.editadoEn) protegidos++; else quitar.push(o.id); } else subir_.push(o.id);
+    });
+    for (const id of quitar) await _del('operativo', id);
+    if (quitar.length) { const ks = new Set(quitar); DATA.operativo = DATA.operativo.filter(x => !ks.has(x.id)); }
+    if (subir_.length) { const cc = cola(); subir_.forEach(id => { cc['operativo|' + id] = 'p'; }); guardaCola(cc); }
+    if (quitar.length || subir_.length) { try { refrescar(quitar.length + subir_.length); } catch (e) { } }
+    if (subir_.length) sincronizar(false);
+    return 'Control operativo corregido: ' + quitar.length + ' registro(s) repetido(s) quitado(s) de este equipo (la nube ya tenía ese campo/semana), ' + subir_.length + ' registro(s) nuevo(s) subido(s) a la nube' + (protegidos ? ', ' + protegidos + ' editado(s) a mano que se dejaron para revisar' : '') + '.';
+  }
   function aplicar(s, rows) {
     return new Promise((res, rej) => {
       const locales = new Map(DATA[s].map(x => [x.id, x])), poner = [], quitar = [];
@@ -310,7 +334,7 @@
       <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
       <p class="nota" id="nbBuzon" style="white-space:pre-line"></p>
-      <div class="barra-acc"><button class="btn sec" id="nbComparar">Comparar este equipo con la nube</button></div>
+      <div class="barra-acc"><button class="btn sec" id="nbComparar">Comparar este equipo con la nube</button> <button class="btn sec" id="nbRepOp">Corregir control operativo de este equipo</button></div>
       <p class="nota" id="nbComp" style="white-space:pre-line"></p>
       <div class="barra-acc"><button class="btn sec" id="nbReint">Reintentar envíos atorados de guardias</button></div>
       <p class="nota">Use «Subir todos los datos» una sola vez, en el equipo que tiene la información completa. Los demás equipos la reciben solos. Los usuarios, PIN y ajustes del ERP no se suben.</p>`);
@@ -323,6 +347,7 @@
     g('#nbReducir').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se volverán a comprimir (1280 px) las fotos que ya están en la nube y se reemplazarán por la versión más ligera, para ahorrar espacio. Debe hacerse en el equipo que tiene las fotos originales. Puede tardar; use Wi-Fi. ¿Continuar?')) return; const b = g('#nbReducir'); b.disabled = true; try { const r = await reducirFotos((i, n) => { b.textContent = 'Reduciendo… ' + i + ' de ' + n; }); if (r) toast('Se redujeron ' + r.hechas + ' fotos; ahorro ≈ ' + r.ahorro.toFixed(0) + ' MB', 'ok'); } catch (e) { toast(e.message, 'mal'); } b.disabled = false; b.textContent = 'Reducir las fotos ya subidas'; };
     g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
     g('#nbComparar').onclick = async () => { const b = g('#nbComparar'), o = g('#nbComp'); b.disabled = true; o.textContent = 'Comparando…'; try { o.textContent = 'Comparación (' + new Date().toLocaleTimeString() + '):\n' + await comparar(); } catch (e) { o.textContent = e.message; } b.disabled = false; };
+    g('#nbRepOp').onclick = async () => { if (!confirm('Se tomará la nube como referencia: los registros de control operativo que solo existen en este equipo y repiten un campo/semana que la nube ya tiene se quitarán de este equipo (es un doble conteo). Los demás se subirán. ¿Continuar?')) return; const b = g('#nbRepOp'), o = g('#nbComp'); b.disabled = true; o.textContent = 'Corrigiendo…'; try { o.textContent = await repararOperativo(); toast('Control operativo corregido', 'ok'); } catch (e) { o.textContent = e.message; } b.disabled = false; };
     g('#nbAhora').onclick = () => sincronizar(true);
     g('#nbRevisar').onclick = () => { LS.d('rep'); toast('Comparando este equipo con la nube…', 'ok'); sincronizar(true); };
     g('#nbReint').onclick = () => { LS.d('buzon_saltados'); toast('Se reintentarán los envíos atorados', 'ok'); sincronizar(true); };
