@@ -122,3 +122,5 @@ img.ine{height:30px;width:auto;max-width:56px;object-fit:cover;border-radius:4px
 .rm-spark{display:block}.rm-sel{display:inline-flex;gap:6px;align-items:center;margin:4px 0 8px}
 .rm-heat td.rm-c,.rm-heat td.rm-c0,.rm-heat .rm-tot td{text-align:center}.rm-heat td.rm-c0{color:var(--tx2);opacity:.5}.rm-heat .rm-tot td{border-top:2px solid var(--borde)}
 .rm-heat th.rm-th{height:120px;vertical-align:bottom;padding:4px 2px;min-width:30px}.rm-heat th.rm-th span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap;font-size:12px}
+
+.tabla-w.v5{max-height:178px}
