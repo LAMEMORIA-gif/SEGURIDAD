@@ -132,3 +132,4 @@ details.plan-acc>summary::before{content:'▸';color:var(--ac);transition:transf
 details.plan-acc[open]>summary::before{transform:rotate(90deg)}
 details.plan-acc>summary:hover{background:rgba(46,196,182,.16);color:#7fe3d9}
 details.plan-acc[open]>summary{margin-bottom:10px}
+details.plan-acc .card>h3:empty{display:none}
