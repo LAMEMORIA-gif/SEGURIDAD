@@ -168,11 +168,32 @@
     }
     if (completa) { // lo que este equipo tiene y nunca llegó a la nube (los borrados sí constan allá, no se reviven)
       const q = cola(); let faltan = 0;
-      ['rondines', 'accesos', 'incidencias'].forEach(s => (DATA[s] || []).forEach(o => { const k = s + '|' + (o && o.id); if (o && o.id && !enNube.has(k) && !q[k]) { q[k] = 'p'; faltan++; } }));
+      SYNC.forEach(s => (DATA[s] || []).forEach(o => { const k = s + '|' + (o && o.id); if (o && o.id && !enNube.has(k) && !q[k]) { q[k] = 'p'; faltan++; } }));
       if (faltan) { guardaCola(q); await subir(c); }
       LS.s('rep', '1');
     }
     return total;
+  }
+  // ---------- comparar este equipo con la nube (diagnóstico) ----------
+  async function comparar() {
+    const c = cfg(); if (!c.on) throw new Error('Primero encienda la nube y guarde');
+    await entrar(c);
+    const nube = {}, borr = {}; let off = 0;
+    for (; ;) {
+      const r = await ft(c.url + '/rest/v1/registros?select=store,id,borrado&order=store.asc,id.asc&limit=1000&offset=' + off, { headers: hdr(c) });
+      if (!r.ok) throw new Error('No se pudo leer la nube (' + r.status + ')');
+      const rows = await r.json(); rows.forEach(x => { if (x.borrado) { borr[x.store + '|' + x.id] = 1; } else (nube[x.store] = nube[x.store] || new Set()).add(x.id); });
+      off += rows.length; if (rows.length < 1000) break;
+    }
+    const q = cola(), L = [];
+    SYNC.forEach(s => {
+      const loc = new Set((DATA[s] || []).map(x => x && x.id).filter(Boolean)), nb = nube[s] || new Set();
+      let soloLoc = 0, soloNube = 0, pend = 0; loc.forEach(i => { if (!nb.has(i)) { if (q[s + '|' + i]) pend++; else soloLoc++; } }); nb.forEach(i => { if (!loc.has(i)) soloNube++; });
+      let extra = '';
+      if (s === 'operativo') { const m = {}; (DATA.operativo || []).forEach(x => { const k = x.campo + '|' + x.fecha; m[k] = (m[k] || 0) + 1; }); const d = Object.values(m).filter(n => n > 1).length; if (d) extra = ' · ⚠ ' + d + ' campo/semana con más de un registro (posible doble conteo)'; }
+      if (loc.size || nb.size) L.push((soloLoc || soloNube || pend || extra ? '⚠ ' : '✓ ') + s + ': este equipo ' + loc.size + ' · nube ' + nb.size + (soloLoc ? ' · solo aquí ' + soloLoc + ' (no subidos)' : '') + (pend ? ' · por subir ' + pend : '') + (soloNube ? ' · solo en la nube ' + soloNube + ' (no bajados)' : '') + extra);
+    });
+    return L.join('\n');
   }
   function aplicar(s, rows) {
     return new Promise((res, rej) => {
@@ -289,6 +310,8 @@
       <p class="nota" id="nbFotosInfo"></p>
       <p class="nota" id="nubeEstCard"></p>
       <p class="nota" id="nbBuzon" style="white-space:pre-line"></p>
+      <div class="barra-acc"><button class="btn sec" id="nbComparar">Comparar este equipo con la nube</button></div>
+      <p class="nota" id="nbComp" style="white-space:pre-line"></p>
       <div class="barra-acc"><button class="btn sec" id="nbReint">Reintentar envíos atorados de guardias</button></div>
       <p class="nota">Use «Subir todos los datos» una sola vez, en el equipo que tiene la información completa. Los demás equipos la reciben solos. Los usuarios, PIN y ajustes del ERP no se suben.</p>`);
   };
@@ -299,6 +322,7 @@
     const info = () => { const ok = okFotos(), n = Object.keys(ok).length, mb = Object.values(ok).reduce((a, b) => a + b, 0) / 1048576; g('#nbFotosInfo').textContent = 'Fotos en la nube desde este equipo: ' + n + ' (≈ ' + mb.toFixed(0) + ' MB de 1,000 MB gratuitos). Por descargar a este equipo: ' + colaHid().length + '.'; }; info(); setInterval(() => { if (document.body.contains(g('#nbFotosInfo'))) info(); }, 5000);
     g('#nbReducir').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se volverán a comprimir (1280 px) las fotos que ya están en la nube y se reemplazarán por la versión más ligera, para ahorrar espacio. Debe hacerse en el equipo que tiene las fotos originales. Puede tardar; use Wi-Fi. ¿Continuar?')) return; const b = g('#nbReducir'); b.disabled = true; try { const r = await reducirFotos((i, n) => { b.textContent = 'Reduciendo… ' + i + ' de ' + n; }); if (r) toast('Se redujeron ' + r.hechas + ' fotos; ahorro ≈ ' + r.ahorro.toFixed(0) + ' MB', 'ok'); } catch (e) { toast(e.message, 'mal'); } b.disabled = false; b.textContent = 'Reducir las fotos ya subidas'; };
     g('#nbFotosTodas').onclick = async () => { if (!cfg().on) { toast('Primero encienda la nube y guarde', 'mal'); return; } if (!confirm('Se subirán a la nube las fotos de este equipo, reducidas de tamaño. Puede tardar varios minutos y consumir datos; use Wi-Fi si puede. ¿Continuar?')) return; const n = await subirFotosTodas(); toast('Se pusieron en cola ' + n + ' registros con fotos', 'ok'); };
+    g('#nbComparar').onclick = async () => { const b = g('#nbComparar'), o = g('#nbComp'); b.disabled = true; o.textContent = 'Comparando…'; try { o.textContent = 'Comparación (' + new Date().toLocaleTimeString() + '):\n' + await comparar(); } catch (e) { o.textContent = e.message; } b.disabled = false; };
     g('#nbAhora').onclick = () => sincronizar(true);
     g('#nbRevisar').onclick = () => { LS.d('rep'); toast('Comparando este equipo con la nube…', 'ok'); sincronizar(true); };
     g('#nbReint').onclick = () => { LS.d('buzon_saltados'); toast('Se reintentarán los envíos atorados', 'ok'); sincronizar(true); };
