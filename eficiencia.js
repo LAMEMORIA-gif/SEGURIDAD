@@ -68,7 +68,7 @@
         card('Hoja de indicadores', '<p class="nota">Cada indicador tiene su definición, su fórmula, una meta y un responsable. Se calculan con el periodo y campo elegidos arriba. Las metas son propuestas de partida para revisar con gerencia' + (editar ? '; toque una fila para cambiar la meta o asignar responsable.' : '.') + '</p>' +
           tabla([{ t: 'Indicador', f: x => x.d.nombre }, { t: 'Hoy', h: 1, f: x => '<b>' + esc(fv(x.d, x.v)) + '</b>' }, { t: 'Meta', f: x => x.meta == null ? 'Por definir' : (x.d.sentido === 'bajo' ? '≤ ' : '≥ ') + x.meta + (x.d.u ? ' ' + x.d.u : '') }, { t: 'Estado', h: 1, f: x => pill(x.e[0], x.e[1]) }, { t: 'Responsable', f: x => x.resp || 'Sin asignar' }, { t: 'Cómo se calcula', f: x => x.d.formula }, { t: 'Fuente', f: x => x.d.fuente }], filas, { click: editar ? 1 : 0, wrap: 1 })) +
         '<h3 class="sec">Tiempo de respuesta a incidencias</h3>' + respuestaHTML() +
-        '<h3 class="sec">Plan de acción: seguimiento hasta el cierre</h3>' + rmAccionesCard();
+        '<details class="plan-acc"><summary>Plan de acción: seguimiento hasta el cierre</summary>' + rmAccionesCard() + '</details>';
       let o = { recom: [] }; try { o = rpCompute(); } catch (e) { }
       try { rmPintarAcciones(el, o); } catch (e) { }
       if (editar) $$('tr.click', el).forEach(tr => tr.onclick = () => {
