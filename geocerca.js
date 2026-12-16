@@ -41,7 +41,7 @@ function cardGeocercas() {
   const n = campos.filter(c => T[c] && T[c].lat != null).length;
   return card('📍 Geocercas por campo (' + n + ' de ' + campos.length + ' definidas)',
     '<p class="nota">Cada rondín se compara con la geocerca de su campo: se considera dentro si al menos el ' + Math.round(GEO_UMBRAL * 100) + ' % de sus puntos GPS cae dentro del radio. Para fijar el centro, párese en el centro del campo y use "Mi ubicación", capture las coordenadas a mano o use "Sugerir" para calcularlo con los rondines ya registrados.</p>' +
-    '<div class="tabla-w"><table class="tabla"><thead><tr><th>Campo</th><th>Latitud</th><th>Longitud</th><th>Radio (m)</th><th>Rondines</th><th></th></tr></thead><tbody>' + campos.map(fila).join('') + '</tbody></table></div>' +
+    '<div class="tabla-w v5g"><table class="tabla"><thead><tr><th>Campo</th><th>Latitud</th><th>Longitud</th><th>Radio (m)</th><th>Rondines</th><th></th></tr></thead><tbody>' + campos.map(fila).join('') + '</tbody></table></div>' +
     (ed ? '<div class="barra-acc"><button class="btn" id="geoGuardar">Guardar geocercas</button><button class="btn sec" id="geoSugerirTodas">Sugerir las vacías con los rondines</button><button class="btn sec" id="geoImportar">Importar del panel de RONDINES</button></div><div id="geoMsg" class="nota"></div>' : '<p class="nota">Solo administrador o supervisor puede modificar las geocercas.</p>'));
 }
 // Mapa satelital de la geocerca de un campo: círculo, centro y las rutas de sus rondines

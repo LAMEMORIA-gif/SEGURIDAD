@@ -115,7 +115,7 @@ registrarVista({
       { t: 'Cumpl.', h: 1, f: r => { const c = cumplimientoRondin(r); return pill(c + '%', semaforo(c, 90, 75)); } }, { t: 'Geocerca', h: 1, f: geoPill }, { t: 'Novedades', f: r => (r.novedades || []).length }
     ];
     const gruposRx = areasRx.length > 1 && !RX_AREA ? areasRx.map(a => [a, rs.filter(r => normCampo(r.area) === a)]) : [['', rs]];
-    gruposRx.forEach(([a, l], gi) => { h += `<div data-rxg="${gi}">` + card(a ? 'Rondines · ' + esc(a) + ' (' + l.length + ')' : 'Detalle de rondines', l.length ? tabla(colsRx, l, { click: 1 }) : '<div class="vacio">Sin rondines en este periodo.</div>') + '</div>'; });
+    gruposRx.forEach(([a, l], gi) => { h += `<div data-rxg="${gi}">` + card(a ? 'Rondines · ' + esc(a) + ' (' + l.length + ')' : 'Detalle de rondines', l.length ? tabla(colsRx, l, { click: 1, v5: 1 }) : '<div class="vacio">Sin rondines en este periodo.</div>') + '</div>'; });
     el.innerHTML = h; bindRondinesExtra(el); bindGeocercas(el);
     if ($('#rxArea', el)) $('#rxArea', el).onchange = e => { RX_AREA = e.target.value; renderApp(); };
     $$('[data-rxg]', el).forEach(w => $$('tr.click', w).forEach(tr => tr.onclick = () => abrirRondin(gruposRx[+w.dataset.rxg][1][+tr.dataset.i])));
