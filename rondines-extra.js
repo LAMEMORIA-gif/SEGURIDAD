@@ -68,7 +68,23 @@ function rxMapaSVG(rs, opc) {
   opc = opc || {};
   const W = opc.W || 760, H = opc.H || 420, pad = 28;
   rs = rs.map(r => Object.assign({}, r, { ruta: rxSinAtipicos(r.ruta) }));
-  const pts = rs.flatMap(r => (r.ruta || []).filter(p => p.lat != null && p.lng != null)).concat(opc.incluir || []);
+  let pts = rs.flatMap(r => (r.ruta || []).filter(p => p.lat != null && p.lng != null)).concat(opc.incluir || []);
+  // recorrido casi sin movimiento (GPS fijo o muy corto): se enmarca el campo completo con su geocerca o con los recorridos anteriores del mismo campo, para que el mapa se vea como los demás
+  let corto = false;
+  if (pts.length >= 2 && opc.enmarcar !== false) {
+    const la = pts.map(p => p.lat), ln = pts.map(p => p.lng), cL = Math.cos((Math.min(...la) + Math.max(...la)) / 2 * Math.PI / 180);
+    const ext = Math.max((Math.max(...la) - Math.min(...la)) * 111320, (Math.max(...ln) - Math.min(...ln)) * 111320 * cL);
+    if (ext < 150) {
+      corto = true; const marco = [];
+      new Set(rs.map(r => normCampo(r.area))).forEach(a => {
+        const ge = (typeof geoDe === 'function') ? geoDe(a) : null;
+        if (ge) { const dl = ge.radioM / 111320, dg = dl / Math.cos(ge.lat * Math.PI / 180); marco.push({ lat: ge.lat + dl, lng: ge.lng }, { lat: ge.lat - dl, lng: ge.lng }, { lat: ge.lat, lng: ge.lng + dg }, { lat: ge.lat, lng: ge.lng - dg }); return; }
+        const h = (typeof DATA !== 'undefined' && DATA.rondines || []).filter(r => normCampo(r.area) === a).flatMap(r => rxSinAtipicos(r.ruta));
+        if (h.length > 5) { const hl = h.map(p => p.lat), hg = h.map(p => p.lng); marco.push({ lat: Math.min(...hl), lng: Math.min(...hg) }, { lat: Math.max(...hl), lng: Math.max(...hg) }); }
+      });
+      pts = pts.concat(marco);
+    }
+  }
   if (pts.length < 2) return '<div class="vacio">No hay puntos GPS suficientes para dibujar la ruta.</div>';
   const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
   const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
@@ -94,6 +110,7 @@ function rxMapaSVG(rs, opc) {
     if (sat) g += `<polyline points="${pl}" fill="none" stroke="#000" stroke-width="4.5" stroke-opacity=".5" stroke-linejoin="round"/>`;
     g += `<polyline points="${pl}" fill="none" stroke="${col(normCampo(r.area))}" stroke-width="2" stroke-opacity=".75" stroke-linejoin="round"><title>${esc(r.guardia)} · ${esc(r.area)} · ${fmtFH(r.inicio)}</title></polyline>`;
   });
+  if (corto) { const q = rs.flatMap(r => r.ruta || []).filter(p => p.lat != null && p.lng != null); if (q.length) { const c0 = { lat: q.reduce((a, p) => a + p.lat, 0) / q.length, lng: q.reduce((a, p) => a + p.lng, 0) / q.length }; g += `<circle cx="${X(c0).toFixed(1)}" cy="${Y(c0).toFixed(1)}" r="11" fill="none" stroke="#ffd86b" stroke-width="3"><title>Recorrido muy corto: el GPS casi no se movió</title></circle>`; } }
   const dot = (p, c, rad, t, info) => {
     const id = info ? rxTipReg.push(info) - 1 : -1;
     return `<circle cx="${X(p).toFixed(1)}" cy="${Y(p).toFixed(1)}" r="${rad}" fill="${c}" stroke="#000" stroke-opacity=".5"${id >= 0 ? ` class="rx-pt" data-tip="${id}" style="cursor:pointer"` : ''}>${id >= 0 ? '' : `<title>${esc(t)}</title>`}</circle>`;
