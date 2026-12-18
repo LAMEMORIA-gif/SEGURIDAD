@@ -74,6 +74,8 @@ function rxMapaSVG(rs, opc) {
   const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
   const k = Math.cos((minLat + maxLat) / 2 * Math.PI / 180);
   let sx = Math.max(0.00005, (maxLng - minLng) * k), sy = Math.max(0.00005, maxLat - minLat);
+  // con imagen satelital, un recorrido muy corto no se acerca más de ~1.2 m por pixel: más cerca la foto del satélite se ve borrosa o sin detalle
+  if (opc.sat !== false && rxSatOn()) { sx = Math.max(sx, (W - pad * 2) * 1.2 / 111320); sy = Math.max(sy, (H - pad * 2) * 1.2 / 111320); }
   const esc_ = Math.min((W - pad * 2) / sx, (H - pad * 2) / sy);
   const offX = (W - sx * esc_) / 2, offY = (H - sy * esc_) / 2;
   const X = p => offX + (p.lng - minLng) * k * esc_, Y = p => H - offY - (p.lat - minLat) * esc_;
